@@ -1,7 +1,7 @@
-// «أثر» — الإصدار ١٫١٫٠
+// «أثر» — الإصدار ١٫٢٫١
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.1';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1' };
 const DAY = 86400000;
@@ -537,7 +537,8 @@ function viewSheet() {
   if (sh.type === 'form') inner = formSheet(sh);
   else if (sh.type === 'details') inner = detailsSheet(S.sources[sh.id]);
   else if (sh.type === 'lessons') inner = lessonsSheet(S.sources[sh.id]);
-  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس' }[sh.type] || 'نافذة';
+  else if (sh.type === 'grab') inner = grabSheet(sh);
+  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس', grab: 'دروس من صفحة الكورس' }[sh.type] || 'نافذة';
   return `<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="${label}">
     <button class="close" data-act="close-sheet" aria-label="إغلاق">${ic('x', 18, 2.4)}</button>${inner}</div></div>`;
 }
@@ -617,8 +618,8 @@ function lessonsList(s) {
   }).join('');
   return `<section class="lessons" aria-label="دروس الكورس">
     <div class="lessons-head"><span class="col" style="gap:0"><b>الدروس</b><span>${lessonsCount(p.doneCount, p.lessons)} · اضغطي الدرس لتضعي ✓</span></span>
-      <button class="link" data-act="lessons-sheet" data-id="${esc(s.id)}">تحديث القائمة</button></div>
-    ${rows}</section>`;
+      <span class="lessons-links">${nx ? '<button class="link" data-act="jump-next">الدرس التالي</button>' : ''}<button class="link" data-act="lessons-sheet" data-id="${esc(s.id)}">تحديث القائمة</button></span></div>
+    <div class="lessons-box" tabindex="0" aria-label="قائمة الدروس، اسحبي داخلها للأسفل">${rows}</div></section>`;
 }
 
 // نافذة إضافة الدروس: قراءة من الرابط، أو لصق القائمة
@@ -710,6 +711,15 @@ function viewSettings() {
     <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('purple', 'cloud', 42)}<h2>المزامنة</h2></div>${syncRows}</section>
     <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('orange', 'list', 42)}<h2>الدروس</h2></div>
       <div class="set-row"><span class="tx"><b>قراءة الدروس من رابط الكورس</b><span>${READER ? 'تعمل مع صفحات الكورسات المفتوحة للجميع. إن كانت الدروس خلف تسجيل الدخول، انسخيها والصقيها.' : 'تحتاج وسيط Cloudflare في config.js. إلى ذلك الحين يمكنك لصق قائمة الدروس.'}</span></span><span class="tag${READER ? '' : ' warn'}">${READER ? 'مفعّلة' : 'غير مفعّلة'}</span></div>
+      <div class="set-row"><span class="tx"><b>زر «أثر» في المفضلة</b><span>تضعينه مرة واحدة في مفضلة Safari أو كروم. على صفحة أي كورس اضغطيه، حتى لو كانت الدروس خلف تسجيل الدخول، فتصل دروسه إلى «أثر».</span></span></div>
+      <button class="btn soft" data-act="copy-bookmarklet">${ic('link', 18)} انسخي كود الزر</button>
+      <textarea id="bm-code" class="bm-code" readonly hidden aria-label="كود الزر"></textarea>
+      <details class="how"><summary>طريقة إضافته</summary><ol>
+        <li>اضغطي «انسخي كود الزر».</li>
+        <li>في Safari: من زر المشاركة اختاري «إضافة إشارة مرجعية»، وسمّيها «أثر · الدروس»، واحفظيها في «المفضلة».</li>
+        <li>افتحي الإشارات المرجعية، واضغطي مطوّلاً على «أثر · الدروس» ثم «تعديل»، وامسحي العنوان والصقي الكود مكانه.</li>
+        <li>على صفحة أي كورس: اضغطي شريط العنوان، ثم «أثر · الدروس» من المفضلة.</li>
+      </ol></details>
       <div class="set-row"><span class="tx"><b>قوائم تشغيل يوتيوب</b><span>قراءتها تلقائياً تأتي في تحديث لاحق.</span></span><span class="tag warn">لاحقاً</span></div>
     </section>
     <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('pink', 'moon', 42)}<h2>وضع التركيز</h2></div>
@@ -885,8 +895,11 @@ function pageTitle(doc) {
   const og = doc.querySelector('meta[property="og:title"]');
   const h1 = doc.querySelector('h1');
   const tt = doc.querySelector('title');
-  let t = (og && og.getAttribute('content')) || (h1 && h1.textContent) || (tt && tt.textContent) || '';
-  t = t.replace(/\s+/g, ' ').trim();
+  return tidyTitle((og && og.getAttribute('content')) || (h1 && h1.textContent) || (tt && tt.textContent) || '');
+}
+// يحذف اسم الموقع من آخر العنوان، مثل « | GD Workshop»
+function tidyTitle(raw) {
+  let t = String(raw || '').replace(/\s+/g, ' ').trim();
   const parts = t.split(/\s[|–—]\s|\s-\s/);
   if (parts.length > 1 && parts[parts.length - 1].length < 30 && parts[0].length >= 6) t = parts.slice(0, -1).join(' - ');
   return t.slice(0, 120);
@@ -1006,22 +1019,137 @@ function updateLessons(id, fn) {
   return copy;
 }
 
+/* ---------------- زر «أثر» في المفضلة ---------------- */
+// رابط التطبيق نفسه، ليعرف الزر أين يرسل الدروس
+function appUrl() {
+  const path = location.pathname.replace(/[^/]*$/, '');
+  return location.origin + path;
+}
+// كود الزر: يعمل داخل صفحة الكورس، فيأخذ الأسطر التي فيها مدد مع ما قبلها، ويفتح «أثر» بها.
+// مكتوب بحروف إنجليزية فقط، وبلا علامة # أو %، ليبقى سليماً داخل رابط المفضلة.
+function bookmarkletCode() {
+  const APP = JSON.stringify(appUrl());
+  return 'javascript:' + String.raw`(function(){var B=/^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|BUTTON|DD|DETAILS|DIV|DL|DT|FIELDSET|FIGCAPTION|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|SUMMARY|TABLE|TBODY|TD|TH|THEAD|TR|UL)$/i,X=/^(SCRIPT|STYLE|NOSCRIPT|SVG|TEMPLATE|IFRAME|SELECT|TEXTAREA|OPTION)$/i,o=[];function w(n,d){if(d>400)return;if(n.nodeType===3){var t=n.nodeValue.replace(/\s+/g,' ').trim();if(t)o.push(t,' ');return}if(n.nodeType!==1||X.test(n.tagName))return;var b=B.test(n.tagName);if(b)o.push('\n');for(var c=n.firstChild;c;c=c.nextSibling)w(c,d+1);if(b)o.push('\n')}w(document.body,0);var L=o.join('').split('\n').map(function(l){return l.trim()}).filter(Boolean),D=/[0-9\u0660-\u0669]{1,2}:[0-5\u0660-\u0665][0-9\u0660-\u0669]/,C=/\u0627\u0644\u062f\u0631\u0648\u0633|lessons|lectures/i,K={};L.forEach(function(l,i){if(D.test(l)){K[i]=1;K[i-1]=1;K[i-2]=1}else if(C.test(l)&&l.length<60)K[i]=1});var r=[],g=0;L.forEach(function(l,i){if(K[i]){if(g>170)r.push(new Array(201).join('\u00b7'));r.push(l);g=0}else g+=l.length});if(!r.length){alert('\u0644\u0645 \u0623\u062c\u062f \u062f\u0631\u0648\u0633\u0627\u064b \u0628\u0645\u062f\u062f \u0641\u064a \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062d\u0629');return}var m=document.querySelector('meta[property="og:title"]'),h=document.querySelector('h1'),x={u:location.href,t:(m&&m.content)||(h&&h.innerText)||document.title,x:r.join('\n').slice(0,20000)};location.href=` + APP + String.raw`+'\x23grab='+encodeURIComponent(JSON.stringify(x))})();`;
+}
+const normUrl = (u) => {
+  try { const x = new URL(safeUrl(u)); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '')).toLowerCase(); } catch (e) { return ''; }
+};
+// يستقبل ما أرسله الزر في آخر الرابط (#grab=...)
+function readGrab() {
+  const h = location.hash || '';
+  if (!h.startsWith('#grab=')) return false;
+  const raw = h.slice(6);
+  history.replaceState(null, '', location.pathname + location.search);
+  let d = null;
+  try { d = JSON.parse(decodeURIComponent(raw)); } catch (e) { try { d = JSON.parse(raw); } catch (e2) { d = null; } }
+  if (!d || typeof d.x !== 'string') { toast('تعذّرت قراءة ما أرسله زر المفضلة. حاولي مرة أخرى.'); return true; }
+  const r = parseLessons(d.x);
+  r.title = tidyTitle(d.t);
+  r.url = safeUrl(d.u) ? String(d.u).slice(0, 600) : '';
+  r.from = 'grab';
+  const match = r.url ? sources().find((s) => s.kind !== 'video' && normUrl(s.url) === normUrl(r.url)) : null;
+  ui.sheet = { type: 'grab', draft: r, target: match ? match.id : 'new' };
+  if (ui.view === 'session' || ui.view === 'end') { ui.pendingGrab = { draft: r, target: ui.sheet.target }; ui.sheet = null; toast('وصلت الدروس، وستظهر بعد إنهاء الجلسة'); }
+  render();
+  return true;
+}
+function grabTargets(r) {
+  const order = { active: 0, waiting: 1, archived: 2, done: 3 };
+  const m = normUrl(r.url);
+  return sources()
+    .filter((s) => s.kind !== 'video' && order[s.status] !== undefined)
+    .sort((a, b) => ((normUrl(b.url) === m && m ? 1 : 0) - (normUrl(a.url) === m && m ? 1 : 0)) || (order[a.status] - order[b.status]) || ((b.createdAt || 0) - (a.createdAt || 0)))
+    .slice(0, 12);
+}
+function grabSheet(sh) {
+  const r = sh.draft;
+  const head = `<div class="col center" style="gap:6px;padding:0 30px"><span class="sub">من زر «أثر» في المفضلة</span><h2>دروس من صفحة الكورس</h2>${r.title ? `<span class="sub">${esc(r.title)}</span>` : ''}</div>`;
+  if (!r.lessons.length) {
+    return head + `<div class="result"><span class="bad">لم أجد دروساً بمدد في هذه الصفحة.</span><span class="hint">افتحي الصفحة التي تعرض قائمة الدروس نفسها، وإن كانت الدروس داخل قوائم مطوية فافتحيها، ثم اضغطي الزر مرة أخرى.</span></div>
+      <button type="button" class="btn glass" data-act="close-sheet">حسناً</button>`;
+  }
+  const st = { active: 'الكورس النشط', waiting: 'في الانتظار', archived: 'متروك', done: 'مكتمل' };
+  const m = normUrl(r.url);
+  const opt = (val, title, sub) => `<label class="tgt"><input type="radio" name="grab-target" value="${esc(val)}"${sh.target === val ? ' checked' : ''}><span><b>${title}</b><em>${sub}</em></span></label>`;
+  const list = grabTargets(r).map((s) => opt(s.id, esc(s.name),
+    [st[s.status], m && normUrl(s.url) === m ? 'الرابط نفسه' : '', lessonsOf(s) ? 'فيه دروس: تُحدَّث وتبقى علامات ✓' : ''].filter(Boolean).join(' · '))).join('');
+  return head + `<div class="result">${resultHtml(r)}</div>
+    <div class="fld"><span>أين أحفظ الدروس؟</span><div class="targets" role="radiogroup" aria-label="أين أحفظ الدروس">
+      ${opt('new', 'كورس جديد في قائمة الانتظار', esc(r.title || 'تعدّلين اسمه بعد الحفظ'))}${list}
+    </div></div>
+    <div class="row"><button type="button" class="btn glass grow" data-act="close-sheet">إلغاء</button><button type="button" class="btn pink grow2" data-act="save-grab">احفظي الدروس</button></div>`;
+}
+function saveGrab() {
+  const sh = ui.sheet;
+  if (!sh || sh.type !== 'grab' || !sh.draft) return;
+  const r = sh.draft;
+  const sel = document.querySelector('input[name=grab-target]:checked');
+  const target = sel ? sel.value : 'new';
+  const totalMin = Math.max(1, Math.round(r.total / 60));
+  let id;
+  if (target === 'new') {
+    id = uid();
+    put('sources', { id, createdAt: Date.now(), status: 'waiting', name: r.title || 'كورس جديد', url: r.url || '', kind: 'course', goal: 'clients', bought: true, track: '', totalMin, lessons: mergeDone(null, r.lessons) });
+    toast('أُضيف إلى قائمة الانتظار مع ' + plural(r.lessons.length, W_L));
+  } else {
+    const s = S.sources[target];
+    if (!s) return;
+    id = s.id;
+    put('sources', { ...s, lessons: mergeDone(lessonsOf(s), r.lessons), totalMin, url: s.url || r.url || '' });
+    toast('حُفظت الدروس في «' + s.name + '»');
+  }
+  ui.view = 'sources';
+  ui.tab = 'waiting';
+  ui.sheet = { type: 'details', id };
+  render();
+  window.scrollTo(0, 0);
+}
+async function copyBookmarklet() {
+  const code = bookmarkletCode();
+  const box = document.getElementById('bm-code');
+  try {
+    await navigator.clipboard.writeText(code);
+    toast('نُسخ كود الزر');
+  } catch (e) {
+    if (box) { box.hidden = false; box.value = code; box.focus(); box.select(); }
+    toast('انسخي الكود من المربع');
+  }
+}
+
 /* ---------------- الرسم ---------------- */
+// يُظهر الدرس التالي قرب أعلى المربع، ومعه درس منجز واحد فوقه
+function scrollBoxToNext(box) {
+  const nx = box.querySelector('.lesson.next');
+  if (!nx) return;
+  const prev = nx.previousElementSibling;
+  box.scrollTop = Math.max(0, nx.offsetTop - (prev ? prev.offsetHeight : 0) - 6);
+}
 const sheetKey = (sh) => (sh ? sh.type + ':' + (sh.id || '') : '');
 let lastSheetKey = '';
 function render() {
   needsRender = false;
   if (ui.view === 'session' && (!run || run.state !== 'running')) ui.view = run ? 'end' : 'today';
   if (ui.view === 'end' && (!run || run.state !== 'ended')) ui.view = 'today';
+  if (ui.pendingGrab && !ui.sheet && ui.view !== 'session' && ui.view !== 'end') { ui.sheet = { type: 'grab', ...ui.pendingGrab }; ui.pendingGrab = null; }
   document.body.dataset.view = ui.view;
   const oldSheet = document.querySelector('.sheet');
-  const keepScroll = oldSheet && ui.sheet && sheetKey(ui.sheet) === lastSheetKey ? oldSheet.scrollTop : 0;
+  const same = !!(oldSheet && ui.sheet && sheetKey(ui.sheet) === lastSheetKey);
+  const keepScroll = same ? oldSheet.scrollTop : 0;
+  const oldBox = document.querySelector('.lessons-box');
+  const keepBox = same && oldBox ? oldBox.scrollTop : null;
   const views = { today: viewToday, sources: viewSources, progress: viewProgress, settings: viewSettings, login: viewLogin, session: viewSession, end: viewEnd, done: viewDone };
   let html = (views[ui.view] || viewToday)();
   if (ui.sheet) html += viewSheet();
   $app.innerHTML = html;
   lastSheetKey = sheetKey(ui.sheet);
   if (keepScroll) { const sh = document.querySelector('.sheet'); if (sh) sh.scrollTop = keepScroll; }
+  const box = document.querySelector('.lessons-box');
+  if (box) {
+    if (keepBox !== null) box.scrollTop = keepBox;
+    else scrollBoxToNext(box);
+    const ask = box.querySelector('.ask-prev');
+    if (ask && ask.offsetTop + ask.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = ask.offsetTop + ask.offsetHeight - box.clientHeight + 8;
+  }
   if (ui.view === 'session') tick();
 }
 function safeRender() {
@@ -1072,7 +1200,7 @@ const actions = {
     ui.endLessonOff = false;
     saveRun(); go('session');
   },
-  'close-run': () => { run = null; saveRun(); go('today'); if (needsRender) render(); },
+  'close-run': () => { run = null; saveRun(); go('today'); if (needsRender) render(); showPendingGrab(); },
   'mark-done': () => { const id = run && run.sourceId; run = null; saveRun(); markDone(id); },
   'not-done': () => { run = null; saveRun(); go('today'); },
   'dismiss-week': () => { S.meta.weekSeen = weekStart(Date.now()); persist(); render(); },
@@ -1114,8 +1242,11 @@ const actions = {
     render();
     if (n) toast('وُضعت ✓ على ' + plural(n, W_L));
   },
+  'jump-next': () => { const box = document.querySelector('.lessons-box'); if (box) { scrollBoxToNext(box); const nx = box.querySelector('.lesson.next'); if (nx) nx.focus({ preventScroll: true }); } },
   'ask-prev-no': () => { if (ui.sheet) ui.sheet.askUpTo = null; render(); },
   'read-link': (el) => doRead(el.dataset.scope),
+  'save-grab': () => saveGrab(),
+  'copy-bookmarklet': () => copyBookmarklet(),
   'parse-paste': (el) => doPaste(el.dataset.scope),
   'save-lessons': () => {
     const sh = ui.sheet; const s = sh && S.sources[sh.id]; const d = sh && sh.draft;
@@ -1164,6 +1295,12 @@ const actions = {
   }
 };
 
+function showPendingGrab() {
+  if (!ui.pendingGrab || ui.view === 'session' || ui.view === 'end') return;
+  ui.sheet = { type: 'grab', ...ui.pendingGrab };
+  ui.pendingGrab = null;
+  render();
+}
 function archive(id, silent) {
   const s = S.sources[id]; if (!s) return;
   s.status = 'archived'; s.archivedAt = Date.now(); put('sources', s);
@@ -1192,6 +1329,7 @@ document.addEventListener('change', (e) => {
     if (btn && !ui.sheet.id) btn.textContent = t.value === 'video' ? 'أضيفي إلى المكتبة' : 'أضيفي إلى الانتظار';
   }
   if (t.dataset && t.dataset.act === 'import' && t.files && t.files[0]) importFile(t.files[0]);
+  if (t.name === 'grab-target' && ui.sheet && ui.sheet.type === 'grab') ui.sheet.target = t.value;
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target && e.target.id === 'mins') { e.preventDefault(); actions.start(); }
@@ -1328,6 +1466,8 @@ if (run) {
 }
 render();
 if (ui.view === 'session') tick();
+readGrab();
+window.addEventListener('hashchange', () => { readGrab(); });
 initSync().then(() => { if (needsRender && ui.view !== 'session' && !ui.sheet) render(); });
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

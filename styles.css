@@ -433,3 +433,38 @@ button.next-lesson { cursor: pointer; }
 }
 .sheet > * { flex-shrink: 0; }
 .tclk { font-weight: 400; font-size: 0.8em; opacity: 0.75; margin-inline-start: 8px; white-space: nowrap; }
+
+/* ---------- زر المفضلة (١٫٢) ---------- */
+.targets { display: flex; flex-direction: column; gap: 8px; }
+.tgt { position: relative; display: block; cursor: pointer; }
+.tgt input { position: absolute; opacity: 0; inset: 0; margin: 0; }
+.tgt > span {
+  position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 12px 52px; border-radius: 16px;
+  background: rgba(255, 255, 255, 0.12); border: 1.5px solid rgba(255, 255, 255, 0.22); color: #fff; line-height: 1.5;
+}
+.tgt > span::after {
+  content: ''; position: absolute; left: 16px; top: 50%; margin-top: -11px; width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.65); box-sizing: border-box;
+}
+.tgt b { font-size: 15px; font-weight: 800; }
+.tgt em { font-style: normal; font-size: 12px; opacity: 0.8; }
+.tgt input:checked + span { background: #fff; color: var(--purple-d); border-color: #fff; }
+.tgt input:checked + span::after { border: 7px solid var(--pink); }
+.tgt input:focus-visible + span { outline: 2px solid #FCC0D4; outline-offset: 2px; }
+.bm-code { width: 100%; min-height: 90px; border: 1px solid #E2D5EA; border-radius: 14px; padding: 10px; font-size: 12px; direction: ltr; text-align: left; color: var(--ink); background: #FBF9FC; }
+.bm-code[hidden] { display: none; }
+.how summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--purple); padding: 4px 0; }
+.how ol { margin: 6px 0 0; padding: 0 20px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: #4A3F52; list-style: arabic-indic; }
+@media (min-width: 700px) { .tgt b { font-size: 17px; } .tgt em { font-size: 13px; } }
+
+/* ---------- مربع الدروس (١٫٢٫١) ---------- */
+.lessons-links { display: flex; gap: 14px; flex: none; }
+.lessons-box {
+  position: relative; max-height: min(52vh, 350px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  border-radius: 16px; background: #FBF9FC; border: 1px solid #EFE6F3; padding: 4px; display: flex; flex-direction: column; gap: 2px;
+  scrollbar-width: thin; scrollbar-color: #CDB6DD transparent;
+}
+.lessons-box:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+.lessons-box > * { flex-shrink: 0; }
+.lessons-box .lesson.next { background: var(--pink-l); }
+@media (min-width: 700px) { .lessons-box { max-height: min(55vh, 480px); } }
