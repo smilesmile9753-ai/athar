@@ -7,10 +7,11 @@ import {
 } from './fb-auth.js';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, setDoc, onSnapshot
+  collection, doc, setDoc, getDoc, deleteDoc, onSnapshot
 } from './fb-firestore.js';
 
-const COLS = ['sources', 'sessions'];
+// الصور لا تُستمع لها كلها: تُجلب عند الحاجة فقط، حتى لا تُحمَّل كل الصور في كل مرة
+const COLS = ['sources', 'sessions', 'works'];
 
 export function createSync(cfg, api) {
   const app = initializeApp(cfg);
@@ -55,10 +56,25 @@ export function createSync(cfg, api) {
       unsubs.push(unsub);
     });
     api.unpushed().forEach(([col, obj]) => write(col, obj));
+    if (api.afterLogin) api.afterLogin();
   });
 
   return {
     push(changes) { changes.forEach(([col, obj]) => write(col, obj)); },
+    // صور الاستوديو: كل صورة في وثيقة مستقلة (أقل من 1 ميغابايت)
+    putImage(id, data) {
+      if (!uid) return Promise.reject(new Error('offline'));
+      return setDoc(doc(db, 'users', uid, 'images', id), { id, data, updatedAt: Date.now() });
+    },
+    async fetchImage(id) {
+      if (!uid) return null;
+      const snap = await getDoc(doc(db, 'users', uid, 'images', id));
+      return snap.exists() ? snap.data().data || null : null;
+    },
+    deleteImage(id) {
+      if (!uid) return Promise.resolve();
+      return deleteDoc(doc(db, 'users', uid, 'images', id));
+    },
     signIn: (email, pass) => signInWithEmailAndPassword(auth, email, pass),
     signUp: (email, pass) => createUserWithEmailAndPassword(auth, email, pass),
     reset: (email) => sendPasswordResetEmail(auth, email),

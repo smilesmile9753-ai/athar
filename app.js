@@ -1,9 +1,9 @@
-// «أثر» — الإصدار 1.2.2
+// «أثر» — الإصدار 2.0.0
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '1.2.2';
+const VERSION = '2.0.0';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
-const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1' };
+const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1', pushedImg: 'athar.pushedimg.v1' };
 const DAY = 86400000;
 const $app = document.getElementById('app');
 
@@ -45,6 +45,7 @@ const W_M = ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيق�
 const W_D = ['يوم واحد', 'يومان', 'أيام', 'يوماً'];
 const W_S = ['جلسة واحدة', 'جلستان', 'جلسات', 'جلسة'];
 const W_L = ['درس واحد', 'درسان', 'دروس', 'درساً'];
+const W_A = ['تطبيق واحد', 'تطبيقان', 'تطبيقات', 'تطبيقاً'];
 function dur(sec) {
   const m = Math.round((sec || 0) / 60);
   const h = Math.floor(m / 60), r = m % 60;
@@ -99,7 +100,11 @@ const P = {
   x: '<path d="M7 7l10 10M17 7L7 17"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
-  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>'
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.1-.3-.3-.5-.7-.5-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.3-4-7.6-9-7.6z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.2" r="1"/><circle cx="15" cy="7.8" r="1"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 15.5l-5-5-9 9"/>',
+  upload: '<path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/>',
+  swap: '<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>'
 };
 const PF = {
   play: '<path d="M8.5 5.8c0-.8.9-1.3 1.6-.9l8.4 5.4c.6.4.6 1.3 0 1.7l-8.4 5.4c-.7.4-1.6-.1-1.6-.9z"/>',
@@ -123,9 +128,11 @@ function loadJSON(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); r
 let S = loadJSON(K.state, null);
 if (!S || S.v !== 1 || !S.sources || !S.sessions) S = { v: 1, sources: {}, sessions: {}, meta: {} };
 if (!S.meta) S.meta = {};
+if (!S.works) S.works = {};
 let pushed = loadJSON(K.pushed, {});
 let run = loadJSON(K.run, null);
 let prefs = loadJSON(K.prefs, { mins: 25 });
+let pushedImg = loadJSON(K.pushedImg, {});
 
 function persist() { try { localStorage.setItem(K.state, JSON.stringify(S)); } catch (e) { toast('تعذّر الحفظ على هذا الجهاز'); } }
 let pushedTimer = null;
@@ -155,7 +162,119 @@ function lastSessionAt() { let m = 0; sessions().forEach((s) => { if (s.start > 
 function sumSec(from, to) { return sessions().filter((s) => s.start >= from && s.start < to).reduce((a, s) => a + (s.seconds || 0), 0); }
 function daysWith(from, to, id) { return new Set(sessions().filter((s) => s.start >= from && s.start < to && (!id || s.sourceId === id)).map((s) => dateKey(s.start))).size; }
 const totalSec = () => sessions().reduce((a, s) => a + (s.seconds || 0), 0);
+/* ---------- الاستوديو ---------- */
+const APP_EVERY = 2 * 3600; // تطبيق بعد كل ساعتين من التعلّم
+const works = () => live('works');
+function lastWorkAt() { let m = 0; works().forEach((w) => { if ((w.createdAt || 0) > m) m = w.createdAt; }); return m; }
+// وقت التعلّم منذ آخر عمل في الاستوديو (مع استثناء جلسة جارية تُحسب وحدها)
+function learnedSinceWork(skipId) { const t = lastWorkAt(); return sessions().filter((x) => x.start >= t && x.id !== skipId).reduce((a, x) => a + (x.seconds || 0), 0); }
+const studioPending = () => learnedSinceWork() >= APP_EVERY;
+const studioLeft = () => Math.max(0, APP_EVERY - learnedSinceWork());
+function studioCourse() {
+  const a = active();
+  if (a) return a;
+  const t = lastWorkAt(), by = {};
+  sessions().forEach((x) => { if (x.start >= t) by[x.sourceId] = (by[x.sourceId] || 0) + (x.seconds || 0); });
+  let best = null, mx = 0;
+  Object.entries(by).forEach(([id, sec]) => { if (sec > mx && S.sources[id] && !S.sources[id].deleted) { mx = sec; best = S.sources[id]; } });
+  return best;
+}
+const worksIn = (from, to, sid) => works().filter((w) => w.createdAt >= from && w.createdAt < to && (!sid || w.sourceId === sid)).length;
 const tracks = () => [...new Set(sources().map((s) => (s.track || '').trim()).filter(Boolean))];
+
+/* ---------- صور الاستوديو ---------- */
+// الصور تُحفظ على الجهاز في IndexedDB (localStorage صغير عليها)، وفي Firebase كل صورة في وثيقة مستقلة
+const IDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('athar-images', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('img');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = (mode, fn) => open().then((db) => new Promise((res, rej) => {
+    const t = db.transaction('img', mode);
+    const req = fn(t.objectStore('img'));
+    t.oncomplete = () => res(req ? req.result : undefined);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  }));
+  return {
+    get: (k) => run('readonly', (st) => st.get(k)),
+    set: (k, v) => run('readwrite', (st) => st.put(v, k)),
+    del: (k) => run('readwrite', (st) => st.delete(k))
+  };
+})();
+const imgCache = new Map();
+const imgLoading = new Map();
+let pushedImgTimer = null;
+function savePushedImg() { clearTimeout(pushedImgTimer); pushedImgTimer = setTimeout(() => localStorage.setItem(K.pushedImg, JSON.stringify(pushedImg)), 400); }
+async function getImage(id) {
+  if (!id) return null;
+  if (imgCache.has(id)) return imgCache.get(id);
+  if (imgLoading.has(id)) return imgLoading.get(id);
+  const p = (async () => {
+    let d = null;
+    try { d = await IDB.get(id); } catch (e) { d = null; }
+    if (!d && sync && syncUser) {
+      try {
+        d = await sync.fetchImage(id);
+        if (d) { pushedImg[id] = 1; savePushedImg(); IDB.set(id, d).catch(() => {}); }
+      } catch (e) { d = null; }
+    }
+    if (d) imgCache.set(id, d);
+    imgLoading.delete(id);
+    return d;
+  })();
+  imgLoading.set(id, p);
+  return p;
+}
+function pushImage(id, data) {
+  if (!sync || !syncUser || pushedImg[id]) return;
+  sync.putImage(id, data).then(() => { pushedImg[id] = 1; savePushedImg(); }).catch(() => {});
+}
+// بعد تسجيل الدخول: ترفع الصور التي أُضيفت والجهاز غير متصل
+async function pushPendingImages() {
+  for (const w of works()) {
+    for (const id of Object.values(w.imgs || {})) {
+      if (pushedImg[id]) continue;
+      const d = await getImage(id);
+      if (d) pushImage(id, d);
+    }
+  }
+}
+function hydrateImages() {
+  document.querySelectorAll('img[data-img]:not([data-loaded])').forEach((el) => {
+    const id = el.dataset.img;
+    el.dataset.loaded = 'wait';
+    getImage(id).then((d) => {
+      if (!document.body.contains(el)) return;
+      if (d) { el.src = d; el.dataset.loaded = '1'; }
+      else { el.removeAttribute('data-loaded'); el.closest('.ph') && el.closest('.ph').classList.add('missing'); }
+    });
+  });
+}
+// تصغير الصورة: أطول ضلع 1600 بكسل، JPEG، وأقل من 900 ألف حرف لتسعها وثيقة Firebase
+async function compressImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('img')); i.src = url; });
+    let max = 1600, q = 0.82, out = '';
+    for (let k = 0; k < 8; k++) {
+      const sc = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const w = Math.max(1, Math.round((img.naturalWidth || 1) * sc)), h = Math.max(1, Math.round((img.naturalHeight || 1) * sc));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      out = c.toDataURL('image/jpeg', q);
+      if (out.length <= 900000) return out;
+      if (q > 0.62) q -= 0.1; else max = Math.round(max * 0.8);
+    }
+    return out.length <= 1000000 ? out : null;
+  } finally { URL.revokeObjectURL(url); }
+}
 
 const KIND = {
   course: { label: 'كورس منصة', color: 'purple', icon: 'book', dot: '#723F91' },
@@ -181,7 +300,7 @@ function go(view, extra) {
 }
 
 function nav(cur) {
-  const items = [['today', 'اليوم', 'sun'], ['sources', 'مصادري', 'books'], ['progress', 'تقدّمي', 'chart']];
+  const items = [['today', 'اليوم', 'sun'], ['sources', 'مصادري', 'books'], ['studio', 'الاستوديو', 'palette'], ['progress', 'تقدّمي', 'chart']];
   return `<nav class="tabbar" aria-label="التنقل الرئيسي">${items.map(([v, label, icon]) => v === cur
     ? `<button data-act="go" data-view="${v}" aria-current="page"><span class="dot">${ic(icon, 20)}</span>${label}</button>`
     : `<button data-act="go" data-view="${v}" aria-label="${label}">${ic(icon, 24, 1.9)}</button>`).join('')}</nav>`;
@@ -281,8 +400,9 @@ function viewToday() {
   }
 
   const ws = weekStart(now);
+  const pend = studioPending();
   const tiles = `<section class="tiles">
-    <div class="card tile">${gi('pink', 'hourglass', 44)}<div><div class="num">${dur(sumSec(ws, addDays(ws, 7)))}</div><div class="cap">هذا الأسبوع</div></div></div>
+    <button class="card tile studio-tile${pend ? ' due' : ''}" data-act="go" data-view="studio">${gi('orange', 'palette', 44)}<div><div class="num">${pend ? 'بانتظارك' : dur(Math.max(60, studioLeft()))}</div><div class="cap">${pend ? 'تطبيق في الاستوديو' : 'على تطبيقك القادم'}</div></div></button>
     <div class="card tile">${gi('purple', 'clock', 44)}<div><div class="num">${hoursWord(totalSec())}</div><div class="cap">إجمالي التعلّم</div></div></div>
   </section>`;
 
@@ -294,6 +414,7 @@ function viewToday() {
     weekly = `<section class="col">
       <div class="sec-head"><h2>ملخص أسبوعك الماضي</h2><button class="link" data-act="dismiss-week">إخفاء</button></div>
       <div class="card lrow">${gi('purple', 'book', 40)}<div class="main"><span class="t">وقت التعلّم</span><span class="m">${esc(fShort(prev))} – ${esc(fShort(addDays(ws, -1)))}</span></div><span class="v">${dur(prevSec)}</span></div>
+      <div class="card lrow">${gi('orange', 'palette', 40)}<div class="main"><span class="t">تطبيقات الاستوديو</span><span class="m">ما صنعتِه</span></div><span class="v" style="color:var(--orange-d)">${worksIn(prev, ws) ? plural(worksIn(prev, ws), W_A) : 'لا شيء'}</span></div>
       <div class="card lrow">${gi('lilac', 'calendar', 40)}<div class="main"><span class="t">أيام التعلّم</span><span class="m">من 7 أيام</span></div><span class="v">${plural(daysWith(prev, ws), W_D)}</span></div>
     </section>`;
   }
@@ -375,15 +496,23 @@ function viewSession() {
       ${obj('pink', 'hourglass', 60, 'top:0;left:-4px')}
     </div>
     ${url ? `<a class="btn white" href="${esc(url)}" target="_blank" rel="noopener" style="padding:0 22px;font-size:15px">افتحي ${s.kind === 'video' ? 'الفيديو' : 'الكورس'}${esc(where)} ${ic('ext', 18)}</a>` : ''}
+    <div class="studio-chip">${gi('orange', 'palette', 34)}<span id="studio-left">${studioChipText()}</span></div>
     <div class="controls">
       <button class="round-btn" id="pause-btn" data-act="pause" aria-label="${run.pausedAt ? 'استئناف' : 'إيقاف مؤقت'}">${ic(run.pausedAt ? 'play' : 'pause', 22)}</button>
       <button class="btn glass" data-act="end-early" style="height:56px;padding:0 28px">إنهاء الجلسة</button>
     </div>
   </div>`;
 }
+function studioChipText() {
+  if (!run) return '';
+  const left = APP_EVERY - (learnedSinceWork(run.id) + elapsed(run));
+  return left > 0 ? `تطبيقك القادم بعد <b>${dur(Math.max(60, left))}</b> من التعلّم` : 'حان وقت تطبيق صغير بعد هذه الجلسة';
+}
 function tick() {
   if (ui.view !== 'session' || !run || run.state !== 'running') return;
   const el = elapsed(run);
+  const sc = document.getElementById('studio-left');
+  if (sc) { const t = studioChipText(); if (sc.innerHTML !== t) sc.innerHTML = t; }
   const left = run.planned - el;
   if (left <= 0) { finishRun('time'); return; }
   const t = document.getElementById('t-left');
@@ -446,7 +575,19 @@ function viewEnd() {
       <button class="btn purple" data-act="close-run">أنهي الجلسة</button>
     </div>
     <span style="font-size:12px;color:var(--muted)">الوقت الإضافي يُحسب في تقدّمك.</span>
+    ${studioEndPanel(sec)}
   </main>`;
+}
+function studioEndPanel(sec) {
+  if (!run || ui.studioLater === run.id) return '';
+  const now = learnedSinceWork();
+  if (now < APP_EVERY || now - sec >= APP_EVERY) return '';
+  return `<section class="panel studio-panel" style="align-self:stretch;text-align:center"><span class="bump" aria-hidden="true"></span>${obj('orange', 'palette', 72, 'top:-30px;left:50%;margin-left:-36px', -10)}
+    <h2>وصلتِ إلى ساعتين من التعلّم</h2>
+    <p class="sub">حان وقت تطبيق صغير مما تعلمتِه، تحفظينه في الاستوديو.</p>
+    <div class="row"><button class="btn glass grow" data-act="studio-later">لاحقاً</button><button class="btn pink grow2" data-act="work-now">أضيفي عملك الآن</button></div>
+    <p class="sub" style="font-size:12px">إن اخترتِ «لاحقاً» يبقى بانتظارك في صفحة اليوم، ولا يوقف تعلّمك.</p>
+  </section>`;
 }
 
 function viewDone() {
@@ -455,14 +596,16 @@ function viewDone() {
   const sec = secFor(s.id);
   const days = daysWith(0, Infinity, s.id);
   const count = sessions().filter((x) => x.sourceId === s.id).length;
+  const mine = works().filter((w) => w.sourceId === s.id).sort((a, b) => b.createdAt - a.createdAt);
   return `<main class="page no-nav" style="align-items:center;text-align:center;gap:16px;padding-top:calc(40px + env(safe-area-inset-top))">
     <span class="medal gold" aria-hidden="true" style="color:#fff">${ic('starf', 52)}</span>
     <div class="col center" style="gap:6px"><span style="font-size:13px;color:var(--muted)">أنهيتِ كورساً كاملاً</span><h1 style="font-size:30px;font-weight:800;line-height:1.35">${esc(s.name)}</h1><p style="font-size:14px;color:var(--muted)">شارة جديدة أُضيفت إلى صفحة تقدّمك.</p></div>
     <div class="tiles" style="grid-template-columns:repeat(3,minmax(0,1fr));align-self:stretch;gap:8px">
       <div class="card" style="padding:12px 6px"><div style="font-size:17px;font-weight:800;color:var(--purple-d)">${dur(sec)}</div><div style="font-size:12px;color:var(--muted)">مدة التعلّم</div></div>
       <div class="card" style="padding:12px 6px"><div style="font-size:17px;font-weight:800;color:var(--purple-d)">${plural(days, W_D)}</div><div style="font-size:12px;color:var(--muted)">أيام التعلّم</div></div>
-      <div class="card" style="padding:12px 6px"><div style="font-size:17px;font-weight:800;color:var(--orange-d)">${plural(count, W_S)}</div><div style="font-size:12px;color:var(--muted)">عدد الجلسات</div></div>
+      <div class="card" style="padding:12px 6px"><div style="font-size:17px;font-weight:800;color:var(--orange-d)">${mine.length ? plural(mine.length, W_A) : plural(count, W_S)}</div><div style="font-size:12px;color:var(--muted)">${mine.length ? 'في الاستوديو' : 'عدد الجلسات'}</div></div>
     </div>
+    ${mine.length ? `<section class="col" style="align-self:stretch;text-align:right"><h2 style="font-size:17px;font-weight:800">ما صنعتِه في هذا الكورس</h2><div class="wgrid mini">${mine.slice(0, 6).map((w) => workCard(w, true)).join('')}</div></section>` : ''}
     <div class="col" style="align-self:stretch;margin-top:auto">
       <button class="btn pink" data-act="go" data-view="sources">اختاري الكورس التالي</button>
       <button class="btn outline" data-act="go" data-view="today">العودة لليوم</button>
@@ -539,7 +682,9 @@ function viewSheet() {
   else if (sh.type === 'details') inner = detailsSheet(S.sources[sh.id]);
   else if (sh.type === 'lessons') inner = lessonsSheet(S.sources[sh.id]);
   else if (sh.type === 'grab') inner = grabSheet(sh);
-  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس', grab: 'دروس من صفحة الكورس' }[sh.type] || 'نافذة';
+  else if (sh.type === 'work') inner = workSheet(sh);
+  else if (sh.type === 'workview') inner = workViewSheet(S.works[sh.id]);
+  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس', grab: 'دروس من صفحة الكورس', work: 'إضافة عمل', workview: 'عمل في الاستوديو' }[sh.type] || 'نافذة';
   return `<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="${label}">
     <button class="close" data-act="close-sheet" aria-label="إغلاق">${ic('x', 18, 2.4)}</button>${inner}</div></div>`;
 }
@@ -655,6 +800,7 @@ function viewProgress() {
   const lead = (first.getDay() + 1) % 7;
   const byDay = {};
   sessions().forEach((s) => { const k = dateKey(s.start); (byDay[k] = byDay[k] || new Set()).add(s.kind === 'course' ? 'p' : 'y'); });
+  works().forEach((w) => { const k = dateKey(w.createdAt); (byDay[k] = byDay[k] || new Set()).add('a'); });
   const todayK = dateKey(Date.now());
   let cells = '';
   for (let i = 0; i < lead; i++) cells += '<div class="cal-day empty"></div>';
@@ -662,14 +808,14 @@ function viewProgress() {
     const t = new Date(first.getFullYear(), first.getMonth(), d).getTime();
     const k = dateKey(t);
     const set = byDay[k];
-    cells += `<div class="cal-day${set ? ' on' : ''}${k === todayK ? ' today' : ''}"><span>${ar(d)}</span><span class="dots">${set && set.has('p') ? '<i style="background:#723F91"></i>' : ''}${set && set.has('y') ? '<i style="background:#E2598B"></i>' : ''}</span></div>`;
+    cells += `<div class="cal-day${set ? ' on' : ''}${k === todayK ? ' today' : ''}"><span>${ar(d)}</span><span class="dots">${set && set.has('p') ? '<i style="background:#723F91"></i>' : ''}${set && set.has('y') ? '<i style="background:#E2598B"></i>' : ''}${set && set.has('a') ? '<i style="background:#F2A65A"></i>' : ''}</span></div>`;
   }
   const nextDisabled = monthStart(Date.now()) <= m0;
   const cal = `<section class="card cal">
     <div class="cal-head"><button data-act="month-prev" aria-label="الشهر السابق">${ic('chevR', 18, 2.2)}</button><h2>${esc(F_MONTH.format(m0))}</h2><button data-act="month-next" aria-label="الشهر التالي"${nextDisabled ? ' disabled style="opacity:.35"' : ''}>${ic('chev', 18, 2.2)}</button></div>
     <div class="cal-grid">${['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'].map((x) => `<span class="cal-wd">${x}</span>`).join('')}</div>
     <div class="cal-grid">${cells}</div>
-    <div class="legend"><span><i style="background:#723F91"></i>كورس منصة</span><span><i style="background:#E2598B"></i>يوتيوب</span><span><i style="background:#F6F2F9;border:1px solid #E2D5EA;border-radius:3px"></i>راحة</span></div>
+    <div class="legend"><span><i style="background:#723F91"></i>كورس منصة</span><span><i style="background:#E2598B"></i>يوتيوب</span><span><i style="background:#F2A65A"></i>تطبيق عملي</span><span><i style="background:#F6F2F9;border:1px solid #E2D5EA;border-radius:3px"></i>راحة</span></div>
   </section>`;
 
   const done = sources().filter((s) => s.status === 'done').sort((x, y) => (y.doneAt || 0) - (x.doneAt || 0));
@@ -685,11 +831,126 @@ function viewProgress() {
   for (let i = 0; i < 12 && rows.length < 4; i++) {
     const we = addDays(ws, 7);
     const sec = sumSec(ws, we);
-    if (sec > 0) rows.push(`<div class="card lrow"><span class="main"><span class="t">${i === 0 ? 'هذا الأسبوع' : esc(fShort(ws) + ' – ' + fShort(addDays(we, -1)))}</span><span class="m">${dur(sec)} · ${plural(daysWith(ws, we), W_D)}</span></span></div>`);
+    const na = worksIn(ws, we);
+    if (sec > 0 || na > 0) rows.push(`<div class="card lrow"><span class="main"><span class="t">${i === 0 ? 'هذا الأسبوع' : esc(fShort(ws) + ' – ' + fShort(addDays(we, -1)))}</span><span class="m">${dur(sec)} · ${plural(daysWith(ws, we), W_D)}${na ? ' · ' + plural(na, W_A) : ''}</span></span></div>`);
     ws = addDays(ws, -7);
   }
   const weeks = `<section class="col"><h2 style="font-size:18px;font-weight:800">الملخصات الأسبوعية</h2>${rows.length ? rows.join('') : '<p class="note" style="padding:0">تظهر هنا ملخصات أسابيعك بعد أول جلسة.</p>'}</section>`;
   return `<main class="page">${pageTop('تقدّمي', hoursWord(totalSec()) + ' تعلّم منذ البداية')}${cal}${badges}${weeks}</main>${nav('progress')}`;
+}
+
+/* ---------- الاستوديو ---------- */
+function workCard(w, small) {
+  const src = S.sources[w.sourceId];
+  const im = (id, alt) => `<img data-img="${esc(id || '')}" alt="${alt}" loading="lazy">`;
+  const art = w.kind === 'pair'
+    ? `<span class="wimg pair"><span class="ph">${im(w.imgs && w.imgs.b, 'قبل')}<span class="wtag">قبل</span></span><span class="ph after">${im(w.imgs && w.imgs.a, 'بعد')}<span class="wtag after">بعد</span></span><span class="swap" aria-hidden="true">${ic('swap', 14, 2.4)}</span></span>`
+    : `<span class="wimg"><span class="ph">${im(w.imgs && w.imgs.s, 'صورة التصميم')}<span class="wtag">صورة</span></span></span>`;
+  return `<button class="card wcard${small ? ' small' : ''}" data-act="work-view" data-id="${esc(w.id)}" aria-label="${w.kind === 'pair' ? 'قبل وبعد' : 'تصميم'}${src ? ' من ' + esc(src.name) : ''}، ${esc(fShort(w.createdAt))}">${art}
+    ${small ? '' : `<span class="wmeta"><span class="t">${src ? esc(src.name) : 'بدون كورس'}</span><span class="m">${esc(fShort(w.createdAt))}</span></span>`}</button>`;
+}
+function viewStudio() {
+  const all = works().sort((a, b) => b.createdAt - a.createdAt);
+  const pend = studioPending();
+  const c = studioCourse();
+  const hero = `<section class="hero studio-hero">${obj('orange', 'palette', 66, 'top:-22px;left:14px')}${curl('top:50px;left:60px', 54, 40)}
+    <span class="label">${pend ? 'تطبيق بانتظارك' : 'تطبيقك القادم'}</span>
+    <p class="title">${pend ? (c ? `طبّقي شيئاً من «${esc(c.name)}»` : 'طبّقي شيئاً مما تعلمتِه') : `بعد ${dur(Math.max(60, studioLeft()))} من التعلّم`}</p>
+    <span class="label">${pend ? 'بعد ساعتين من التعلّم' : 'كل ساعتين من التعلّم: تطبيق صغير تحفظينه هنا.'}</span>
+    <div class="row"><button class="btn ${pend ? 'pink' : 'glass'} grow" data-act="work-add">${ic('plus', 20, 2.4)} ${pend ? 'أضيفي عملك' : 'أضيفي عملاً الآن'}</button></div>
+  </section>`;
+  const counts = {};
+  all.forEach((w) => { counts[w.sourceId || ''] = (counts[w.sourceId || ''] || 0) + 1; });
+  const f = ui.studioFilter && counts[ui.studioFilter] ? ui.studioFilter : 'all';
+  const chips = all.length ? `<div class="fchips" role="tablist" aria-label="تصنيف الأعمال">
+    <button role="tab" aria-selected="${f === 'all'}" class="fchip${f === 'all' ? ' on' : ''}" data-act="studio-filter" data-id="all">الكل · ${all.length}</button>
+    ${Object.keys(counts).map((id) => `<button role="tab" aria-selected="${f === id}" class="fchip${f === id ? ' on' : ''}" data-act="studio-filter" data-id="${esc(id)}">${id && S.sources[id] ? esc(S.sources[id].name) : 'بدون كورس'} · ${counts[id]}</button>`).join('')}
+  </div>` : '';
+  const list = f === 'all' ? all : all.filter((w) => (w.sourceId || '') === f);
+  const grid = all.length ? `<section class="wgrid">${list.map((w) => workCard(w)).join('')}</section>`
+    : `<div class="card empty">${gi('orange', 'image', 48)}<p>هنا يُحفظ كل ما تصنعينه مما تتعلّمينه: تصميم واحد، أو «قبل وبعد».</p><button class="btn soft" data-act="work-add">أضيفي أول عمل</button></div>`;
+  return `<main class="page">${pageTop('الاستوديو', 'ما صنعتِه مما تعلمتِه', 'work-add', 'إضافة عمل')}${hero}${chips}${grid}</main>${nav('studio')}`;
+}
+function newWorkSheet() {
+  const c = studioCourse();
+  return { type: 'work', kind: 'single', sourceId: c ? c.id : '', imgs: {}, err: '', busy: '' };
+}
+function workSheet(sh) {
+  const opts = sources().filter((x) => x.status !== 'deleted')
+    .sort((a, b) => (a.status === 'active' ? -1 : 0) - (b.status === 'active' ? -1 : 0) || (b.activatedAt || b.createdAt || 0) - (a.activatedAt || a.createdAt || 0));
+  const slot = (k, t, sub) => {
+    const d = sh.imgs[k];
+    return `<label class="wslot${d ? ' has' : ''}${k === 'a' ? ' after' : ''}">${d ? `<img src="${d}" alt="">` : ''}
+      <span class="wslot-c">${sh.busy === k ? '<span class="spin" aria-hidden="true"></span>' : ic(d ? 'image' : 'upload', 24)}<b>${t}</b><em>${sh.busy === k ? 'أجهّز الصورة…' : d ? 'اضغطي لتغييرها' : sub}</em></span>
+      <input type="file" accept="image/*" data-slot="${k}" aria-label="${t}"></label>`;
+  };
+  return `<div class="col center" style="gap:6px;padding:0 30px"><h2>أضيفي عملك</h2>
+      <label class="wsrc"><span>من</span><select id="work-src" aria-label="من أي كورس؟">
+        ${opts.map((x) => `<option value="${esc(x.id)}"${x.id === sh.sourceId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}
+        <option value=""${!sh.sourceId ? ' selected' : ''}>بدون كورس</option></select></label></div>
+    ${seg('work-kind', [['single', 'صورة تصميم'], ['pair', 'قبل وبعد']], sh.kind)}
+    <div class="wslots${sh.kind === 'pair' ? ' pair' : ''}">${sh.kind === 'pair' ? slot('b', 'قبل', 'التصميم القديم') + slot('a', 'بعد', 'بما تعلمتِه') : slot('s', 'صورة التصميم', 'اختاري صورة من جهازك')}</div>
+    <p class="err" role="alert">${esc(sh.err || '')}</p>
+    <div class="row"><button type="button" class="btn glass grow" data-act="close-sheet">إلغاء</button><button type="button" class="btn pink grow2" data-act="work-save"${sh.busy ? ' disabled' : ''}>احفظي في الاستوديو</button></div>`;
+}
+function workViewSheet(w) {
+  if (!w || w.deleted) return '<p class="sub">لم يعد هذا العمل موجوداً.</p>';
+  const src = S.sources[w.sourceId];
+  const fig = (id, cap, cls) => `<figure class="ph${cls ? ' ' + cls : ''}"><img data-img="${esc(id || '')}" alt="${cap || 'صورة التصميم'}">${cap ? `<figcaption class="wtag${cls ? ' ' + cls : ''}">${cap}</figcaption>` : ''}</figure>`;
+  return `<div class="col center" style="gap:6px;padding:0 30px"><span class="sub">${src ? esc(src.name) : 'بدون كورس'} · ${esc(fShort(w.createdAt))}</span><h2>${w.kind === 'pair' ? 'قبل وبعد' : 'عملك'}</h2></div>
+    <div class="wview${w.kind === 'pair' ? ' pair' : ''}">${w.kind === 'pair' ? fig(w.imgs && w.imgs.b, 'قبل') + fig(w.imgs && w.imgs.a, 'بعد', 'after') : fig(w.imgs && w.imgs.s)}</div>
+    <div class="row"><button type="button" class="btn glass grow" data-act="work-delete" data-id="${esc(w.id)}">حذف</button><button type="button" class="btn white grow" data-act="close-sheet">إغلاق</button></div>`;
+}
+async function onWorkFile(input) {
+  const sh = ui.sheet;
+  const file = input.files && input.files[0];
+  if (!sh || sh.type !== 'work' || !file) return;
+  const k = input.dataset.slot;
+  sh.busy = k; sh.err = ''; render();
+  let d = null;
+  try { d = await compressImage(file); } catch (e) { d = null; }
+  if (ui.sheet !== sh) return;
+  sh.busy = '';
+  if (d) sh.imgs[k] = d; else sh.err = 'تعذّرت قراءة هذه الصورة. جرّبي صورة أخرى (JPG أو PNG).';
+  render();
+}
+async function saveWork() {
+  const sh = ui.sheet;
+  if (!sh || sh.type !== 'work' || sh.busy) return;
+  const need = sh.kind === 'pair' ? ['b', 'a'] : ['s'];
+  if (need.some((k) => !sh.imgs[k])) { sh.err = sh.kind === 'pair' ? 'أضيفي صورة «قبل» وصورة «بعد»' : 'أضيفي صورة التصميم'; render(); return; }
+  const id = uid();
+  const imgs = {};
+  let localOk = true;
+  for (const k of need) {
+    const iid = id + '_' + k;
+    imgs[k] = iid;
+    imgCache.set(iid, sh.imgs[k]);
+    try { await IDB.set(iid, sh.imgs[k]); } catch (e) { localOk = false; }
+    pushImage(iid, sh.imgs[k]);
+  }
+  const now = Date.now();
+  put('works', { id, sourceId: sh.sourceId || '', kind: sh.kind, imgs, createdAt: now, day: dateKey(now) });
+  ui.sheet = null;
+  ui.studioFilter = 'all';
+  go('studio');
+  toast(localOk || syncUser ? 'حُفظ في الاستوديو' : 'حُفظ، لكن الصورة لن تبقى بعد إغلاق التطبيق. سجّلي الدخول لحفظها');
+}
+function deleteWork(id) {
+  const w = S.works[id];
+  if (!w) return;
+  if (!confirm('حذف هذا العمل من الاستوديو؟')) return;
+  Object.values(w.imgs || {}).forEach((iid) => {
+    imgCache.delete(iid);
+    IDB.del(iid).catch(() => {});
+    if (sync && syncUser) sync.deleteImage(iid).catch(() => {});
+    delete pushedImg[iid];
+  });
+  savePushedImg();
+  put('works', { ...w, deleted: true, imgs: {} });
+  ui.sheet = null;
+  render();
+  toast('حُذف العمل');
 }
 
 /* ---------- الإعدادات ---------- */
@@ -1138,7 +1399,7 @@ function render() {
   const keepScroll = same ? oldSheet.scrollTop : 0;
   const oldBox = document.querySelector('.lessons-box');
   const keepBox = same && oldBox ? oldBox.scrollTop : null;
-  const views = { today: viewToday, sources: viewSources, progress: viewProgress, settings: viewSettings, login: viewLogin, session: viewSession, end: viewEnd, done: viewDone };
+  const views = { today: viewToday, sources: viewSources, studio: viewStudio, progress: viewProgress, settings: viewSettings, login: viewLogin, session: viewSession, end: viewEnd, done: viewDone };
   let html = (views[ui.view] || viewToday)();
   if (ui.sheet) html += viewSheet();
   $app.innerHTML = html;
@@ -1152,9 +1413,10 @@ function render() {
     if (ask && ask.offsetTop + ask.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = ask.offsetTop + ask.offsetHeight - box.clientHeight + 8;
   }
   if (ui.view === 'session') tick();
+  hydrateImages();
 }
 function safeRender() {
-  const typing = ui.view === 'login' || (ui.sheet && (ui.sheet.type === 'form' || ui.sheet.type === 'lessons'));
+  const typing = ui.view === 'login' || (ui.sheet && ['form', 'lessons', 'work'].includes(ui.sheet.type));
   if (ui.view === 'session' || typing) { needsRender = true; return; }
   render();
 }
@@ -1247,6 +1509,13 @@ const actions = {
   'ask-prev-no': () => { if (ui.sheet) ui.sheet.askUpTo = null; render(); },
   'read-link': (el) => doRead(el.dataset.scope),
   'save-grab': () => saveGrab(),
+  'work-add': () => { ui.sheet = newWorkSheet(); render(); },
+  'work-save': () => saveWork(),
+  'work-view': (el) => { ui.sheet = { type: 'workview', id: el.dataset.id }; render(); },
+  'work-delete': (el) => deleteWork(el.dataset.id),
+  'studio-filter': (el) => { ui.studioFilter = el.dataset.id; render(); },
+  'studio-later': () => { if (run) ui.studioLater = run.id; render(); },
+  'work-now': () => { run = null; saveRun(); ui.view = 'studio'; ui.sheet = newWorkSheet(); render(); window.scrollTo(0, 0); },
   'copy-bookmarklet': () => copyBookmarklet(),
   'parse-paste': (el) => doPaste(el.dataset.scope),
   'save-lessons': () => {
@@ -1279,8 +1548,10 @@ const actions = {
   'end-lesson-no': () => { ui.endLessonOff = true; render(); },
   'month-prev': () => { const d = new Date(ui.month); d.setMonth(d.getMonth() - 1); ui.month = d.getTime(); render(); },
   'month-next': () => { const d = new Date(ui.month); d.setMonth(d.getMonth() + 1); if (d.getTime() <= monthStart(Date.now())) { ui.month = d.getTime(); render(); } },
-  export: () => {
-    const data = JSON.stringify({ app: 'athar', version: VERSION, exportedAt: new Date().toISOString(), data: { sources: S.sources, sessions: S.sessions } }, null, 1);
+  export: async () => {
+    const images = {};
+    for (const w of works()) for (const iid of Object.values(w.imgs || {})) { const d = await getImage(iid); if (d) images[iid] = d; }
+    const data = JSON.stringify({ app: 'athar', version: VERSION, exportedAt: new Date().toISOString(), data: { sources: S.sources, sessions: S.sessions, works: S.works, images } }, null, 1);
     const blob = new Blob([data], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'athar-backup-' + dateKey(Date.now()) + '.json';
@@ -1331,6 +1602,9 @@ document.addEventListener('change', (e) => {
   }
   if (t.dataset && t.dataset.act === 'import' && t.files && t.files[0]) importFile(t.files[0]);
   if (t.name === 'grab-target' && ui.sheet && ui.sheet.type === 'grab') ui.sheet.target = t.value;
+  if (t.dataset && t.dataset.slot) onWorkFile(t);
+  if (t.name === 'work-kind' && ui.sheet && ui.sheet.type === 'work') { ui.sheet.kind = t.value; ui.sheet.err = ''; render(); }
+  if (t.id === 'work-src' && ui.sheet && ui.sheet.type === 'work') ui.sheet.sourceId = t.value;
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target && e.target.id === 'mins') { e.preventDefault(); actions.start(); }
@@ -1389,11 +1663,17 @@ async function importFile(file) {
     if (!d || typeof d.sources !== 'object' || typeof d.sessions !== 'object') throw new Error('bad');
     if (!confirm('دمج هذه النسخة مع بياناتك الحالية؟ لن يُحذف شيء.')) return;
     let n = 0;
-    ['sources', 'sessions'].forEach((col) => Object.values(d[col] || {}).forEach((o) => {
+    ['sources', 'sessions', 'works'].forEach((col) => Object.values(d[col] || {}).forEach((o) => {
       if (!o || typeof o.id !== 'string') return;
       const cur = S[col][o.id];
       if (!cur || (o.updatedAt || 0) > (cur.updatedAt || 0)) { S[col][o.id] = o; n++; if (sync && syncUser) sync.push([[col, o]]); }
     }));
+    for (const [iid, data] of Object.entries(d.images || {})) {
+      if (typeof data !== 'string' || !data.startsWith('data:image/')) continue;
+      imgCache.set(iid, data);
+      await IDB.set(iid, data).catch(() => {});
+      pushImage(iid, data);
+    }
     normalizeActive(); persist(); render();
     toast(n ? 'استُرجعت النسخة' : 'بياناتك تحتوي هذه النسخة بالفعل');
   } catch (e) { toast('هذا الملف ليس نسخة من «أثر»'); }
@@ -1439,8 +1719,13 @@ async function initSync() {
         let changed = false;
         items.forEach((it) => {
           if (!it || typeof it.id !== 'string') return;
+          if (!S[col]) S[col] = {};
           const cur = S[col][it.id];
-          if (!cur || (it.updatedAt || 0) > (cur.updatedAt || 0)) { S[col][it.id] = it; changed = true; }
+          if (!cur || (it.updatedAt || 0) > (cur.updatedAt || 0)) {
+            // عمل حُذف من جهاز آخر: نحذف صوره من هذا الجهاز أيضاً
+            if (col === 'works' && it.deleted && cur && cur.imgs) Object.values(cur.imgs).forEach((iid) => { imgCache.delete(iid); IDB.del(iid).catch(() => {}); });
+            S[col][it.id] = it; changed = true;
+          }
           const key = col + '/' + it.id;
           pushed[key] = Math.max(pushed[key] || 0, it.updatedAt || 0);
         });
@@ -1451,9 +1736,10 @@ async function initSync() {
       onStatus() {},
       unpushed() {
         const out = [];
-        ['sources', 'sessions'].forEach((col) => Object.values(S[col]).forEach((o) => { if ((o.updatedAt || 0) > (pushed[col + '/' + o.id] || 0)) out.push([col, o]); }));
+        ['sources', 'sessions', 'works'].forEach((col) => Object.values(S[col] || {}).forEach((o) => { if ((o.updatedAt || 0) > (pushed[col + '/' + o.id] || 0)) out.push([col, o]); }));
         return out;
       },
+      afterLogin() { pushPendingImages().catch(() => {}); },
       markPushed(key, ts) { pushed[key] = Math.max(pushed[key] || 0, ts || 0); savePushed(); }
     });
     syncState = 'ready';
