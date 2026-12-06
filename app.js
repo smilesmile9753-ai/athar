@@ -1,7 +1,7 @@
-// «أثر» — الإصدار 2.0.1
+// «أثر» — الإصدار 2.1.0
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1', pushedImg: 'athar.pushedimg.v1' };
 const DAY = 86400000;
@@ -46,6 +46,7 @@ const W_D = ['يوم واحد', 'يومان', 'أيام', 'يوماً'];
 const W_S = ['جلسة واحدة', 'جلستان', 'جلسات', 'جلسة'];
 const W_L = ['درس واحد', 'درسان', 'دروس', 'درساً'];
 const W_A = ['تطبيق واحد', 'تطبيقان', 'تطبيقات', 'تطبيقاً'];
+const W_V = ['فيديو واحد', 'فيديوهان', 'فيديوهات', 'فيديو'];
 function dur(sec) {
   const m = Math.round((sec || 0) / 60);
   const h = Math.floor(m / 60), r = m % 60;
@@ -674,6 +675,7 @@ function formSheet(sh) {
     <h2>${s ? 'تعديل المصدر' : 'إضافة مصدر'}</h2>
     <label class="fld"><span>الرابط (اختياري)</span><input name="url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://" value="${esc(s ? s.url : '')}"></label>
     ${s ? '' : lessonPicker('f', false)}
+    ${s ? '' : `<div class="lp only-video"><button type="button" class="btn glass" data-act="read-video">${ic('play', 18)} اقرئي الاسم والمدة من الرابط</button><div class="result" id="v-result" role="status" hidden></div></div>`}
     <label class="fld"><span>الاسم</span><input name="name" autocomplete="off" placeholder="مثل: تصميم الإنفوجرافيك" value="${esc(s ? s.name : '')}"></label>
     <div class="fld"><span>النوع</span>${seg('kind', [['course', 'كورس منصة'], ['playlist', 'قائمة تشغيل'], ['video', 'فيديو مفرد']], kind)}</div>
     <div class="fld"><span>المدة الكلية</span><div class="dur"><input class="only-long" name="hours" inputmode="numeric" autocomplete="off" value="${ar(h)}" aria-label="الساعات"><em class="only-long">ساعة</em><input name="minutes" inputmode="numeric" autocomplete="off" value="${ar(m)}" aria-label="الدقائق"><em>دقيقة</em></div>
@@ -949,7 +951,7 @@ function viewSettings() {
         <li>افتحي الإشارات المرجعية، واضغطي مطوّلاً على «أثر · الدروس» ثم «تعديل»، وامسحي العنوان والصقي الكود مكانه.</li>
         <li>على صفحة أي كورس: اضغطي شريط العنوان، ثم «أثر · الدروس» من المفضلة.</li>
       </ol></details>
-      <div class="set-row"><span class="tx"><b>قوائم تشغيل يوتيوب</b><span>قراءتها تلقائياً تأتي في تحديث لاحق.</span></span><span class="tag warn">لاحقاً</span></div>
+      <div class="set-row"><span class="tx"><b>قوائم تشغيل يوتيوب</b><span>تُقرأ فيديوهاتها ومددها عبر الوسيط بمفتاح Google المجاني.</span></span><span class="tag${READER ? '' : ' warn'}">${READER ? 'مفعّلة' : 'غير مفعّلة'}</span></div>
     </section>
     <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('pink', 'moon', 42)}<h2>وضع التركيز</h2></div>
       <div class="set-row"><span class="tx"><b>عند بدء الجلسة</b><span>فعّليه من مركز التحكم في الآيباد أو الآيفون. إن كان خيار «المشاركة بين الأجهزة» مفعّلاً في إعدادات التركيز، يُسكت هاتفك معه.</span></span></div>
@@ -1133,10 +1135,55 @@ function tidyTitle(raw) {
   if (parts.length > 1 && parts[parts.length - 1].length < 30 && parts[0].length >= 6) t = parts.slice(0, -1).join(' - ');
   return t.slice(0, 120);
 }
+/* ---------- يوتيوب ---------- */
+// يميّز رابط قائمة التشغيل من رابط الفيديو الواحد
+function youtubeRef(raw, prefer) {
+  let u;
+  try { u = new URL(safeUrl(raw)); } catch (e) { return null; }
+  const h = u.hostname.replace(/^(www|m|music)\./, '');
+  if (h !== 'youtube.com' && h !== 'youtu.be') return null;
+  const list = u.searchParams.get('list');
+  let vid = u.searchParams.get('v') || '';
+  if (h === 'youtu.be') vid = u.pathname.slice(1).split('/')[0];
+  const m = u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]+)/);
+  if (m) vid = m[1];
+  if (list && (prefer !== 'video' || !vid)) return { kind: 'playlist', id: list };
+  if (vid) return { kind: 'video', id: vid };
+  return list ? { kind: 'playlist', id: list } : null;
+}
+async function readYoutube(ref) {
+  if (!READER) throw { msg: 'قراءة الروابط غير مفعّلة بعد.', paste: true };
+  if (navigator.onLine === false) throw { msg: 'لا يوجد اتصال بالإنترنت', paste: true };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 30000);
+  let res, j = {};
+  try {
+    res = await fetch(READER + '/?yt=' + ref.kind + '&id=' + encodeURIComponent(ref.id), { signal: ctl.signal, cache: 'no-store' });
+    j = await res.json().catch(() => ({}));
+  } catch (e) { throw { msg: 'تعذّر الوصول إلى الوسيط. تأكدي من الإنترنت وحاولي بعد قليل.', paste: true }; }
+  finally { clearTimeout(timer); }
+  if (!res.ok || !Array.isArray(j.items)) {
+    const e = j.error || '';
+    const msg = e === 'nokey' ? 'قراءة يوتيوب تحتاج مفتاح Google داخل الوسيط. أكملي خطوات الإعداد.'
+      : e === 'notfound' ? (ref.kind === 'playlist' ? 'لم أجد هذه القائمة. تأكدي أنها «عامة» أو «غير مدرجة»، لا «خاصة».' : 'لم أجد هذا الفيديو.')
+      : /quota/i.test(e) ? 'وصلت قراءات يوتيوب لحدّها اليومي. حاولي غداً.'
+      : /key|forbidden|accessNotConfigured/i.test(e) ? 'مفتاح Google لا يعمل. تأكدي أن YouTube Data API مفعّلة وأن المفتاح منسوخ كاملاً.'
+      : res.status === 400 && !e ? 'الوسيط يحتاج تحديث كوده في Cloudflare حتى يقرأ يوتيوب.'
+      : 'تعذّرت قراءة يوتيوب الآن. حاولي بعد قليل.';
+    throw { msg, paste: ref.kind === 'playlist' };
+  }
+  const lessons = j.items.slice(0, 600).map((x, i) => ({ t: String(x.t || '').replace(/\s+/g, ' ').trim().slice(0, 140) || 'فيديو ' + (i + 1), s: Math.max(1, Math.round(+x.s || 0)), d: false }));
+  return { lessons, total: sumLessons(lessons), pageCount: lessons.length, countOk: true, totalOk: false, title: tidyTitle(j.title || ''), unit: 'video', skipped: +j.skipped || 0, yt: ref.kind };
+}
+
 async function readLessonsFromUrl(rawUrl) {
   const u = safeUrl(rawUrl);
   if (!u || !hostName(u).includes('.')) throw { msg: 'اكتبي رابط صفحة الكورس أولاً' };
-  if (/(^|\.)(youtube\.com|youtu\.be)$/.test(hostName(u))) throw { msg: 'قراءة قوائم يوتيوب تأتي في تحديث لاحق. يمكنك لصق قائمة الفيديوهات بمددها هنا.', paste: true };
+  const ref = youtubeRef(u);
+  if (ref) {
+    if (ref.kind === 'video') throw { msg: 'هذا رابط فيديو واحد. لقراءة دروس، الصقي رابط قائمة التشغيل (فيه list=).', paste: false };
+    return readYoutube(ref);
+  }
   if (!READER) throw { msg: 'قراءة الروابط غير مفعّلة بعد. الصقي قائمة الدروس بدلاً منها.', paste: true };
   if (navigator.onLine === false) throw { msg: 'لا يوجد اتصال بالإنترنت', paste: true };
   const ctl = new AbortController();
@@ -1158,11 +1205,13 @@ async function readLessonsFromUrl(rawUrl) {
 function resultHtml(r) {
   const n = r.lessons.length;
   let check = '';
-  if (r.countOk || r.totalOk) check = `<span class="hint">${ic('check', 15, 2.6)} يطابق ما تعرضه صفحة الكورس</span>`;
+  const W = r.unit === 'video' ? W_V : W_L;
+  if (r.unit === 'video') check = `<span class="hint">${ic('check', 15, 2.6)} قرأتُها من يوتيوب مباشرة${r.skipped ? '، وتركتُ ' + plural(r.skipped, W_V) + ' محذوفاً أو خاصاً' : ''}</span>`;
+  else if (r.countOk || r.totalOk) check = `<span class="hint">${ic('check', 15, 2.6)} يطابق ما تعرضه صفحة الكورس</span>`;
   else if (r.pageCount && r.pageCount !== n) check = `<span class="bad">الصفحة تذكر ${plural(r.pageCount, W_L)}، ووجدتُ ${plural(n, W_L)}. راجعي القائمة بعد الحفظ.</span>`;
   const prev = r.lessons.slice(0, 3).map((l) => `<li>${esc(l.t)}<span class="tclk">${lessonClock(l.s)}</span></li>`).join('');
   const more = n > 3 ? `<span class="hint">… حتى «${esc(r.lessons[n - 1].t)}»</span>` : '';
-  return `<span class="ok">${ic('check', 18, 2.6)} وجدتُ ${plural(n, W_L)} · ${dur(r.total)}</span>${check}<ol>${prev}</ol>${more}`;
+  return `<span class="ok">${ic('check', 18, 2.6)} وجدتُ ${plural(n, W)} · ${dur(r.total)}</span>${r.unit === 'video' && r.title ? `<span class="hint">«${esc(r.title)}»</span>` : ''}${check}<ol>${prev}</ol>${more}`;
 }
 function applyDraft(scope, r) {
   if (!ui.sheet) return;
@@ -1175,6 +1224,10 @@ function applyDraft(scope, r) {
     const f = document.getElementById('src-form');
     if (f) {
       f.dataset.lessons = '1';
+      if (r.yt === 'playlist') {
+        const radio = f.querySelector('input[name=kind][value=playlist]');
+        if (radio && !radio.checked) { radio.checked = true; f.dataset.kind = 'playlist'; }
+      }
       const nm = f.querySelector('[name=name]');
       if (nm && !nm.value.trim() && r.title) nm.value = r.title;
       const sum = document.getElementById('f-lsum');
@@ -1221,6 +1274,34 @@ async function doRead(scope) {
     if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = label; }
   }
 }
+async function doReadVideo() {
+  const sh = ui.sheet;
+  const f = document.getElementById('src-form');
+  const box = document.getElementById('v-result');
+  const btn = document.querySelector('[data-act=read-video]');
+  if (!f || !box) return;
+  const url = f.querySelector('[name=url]').value;
+  const ref = youtubeRef(url, 'video');
+  const fail = (msg) => { box.hidden = false; box.innerHTML = `<span class="bad">${esc(msg)}</span>`; };
+  if (!ref || ref.kind !== 'video') { fail('الصقي رابط فيديو من يوتيوب أولاً'); return; }
+  const label = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'أقرأ الفيديو…'; }
+  try {
+    const r = await readYoutube(ref);
+    if (ui.sheet !== sh || !r.lessons.length) return;
+    const v = r.lessons[0];
+    const nm = f.querySelector('[name=name]');
+    if (nm && !nm.value.trim()) nm.value = v.t;
+    const mins = f.querySelector('[name=minutes]');
+    if (mins) mins.value = ar(Math.max(1, Math.round(v.s / 60)));
+    box.hidden = false;
+    box.innerHTML = `<span class="ok">${ic('check', 18, 2.6)} ${esc(v.t)}</span><span class="hint">المدة: ${dur(v.s)}</span>`;
+  } catch (e) {
+    if (ui.sheet === sh) fail(e && e.msg ? e.msg : 'تعذّرت قراءة الفيديو');
+  } finally {
+    if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = label; }
+  }
+}
 function doPaste(scope) {
   const ta = document.getElementById(scope + '-paste');
   const txt = ta ? ta.value : '';
@@ -1261,6 +1342,8 @@ function bookmarkletCode() {
   return 'javascript:' + String.raw`(function(){var B=/^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|BUTTON|DD|DETAILS|DIV|DL|DT|FIELDSET|FIGCAPTION|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|SUMMARY|TABLE|TBODY|TD|TH|THEAD|TR|UL)$/i,X=/^(SCRIPT|STYLE|NOSCRIPT|SVG|TEMPLATE|IFRAME|SELECT|TEXTAREA|OPTION)$/i,o=[];function w(n,d){if(d>400)return;if(n.nodeType===3){var t=n.nodeValue.replace(/\s+/g,' ').trim();if(t)o.push(t,' ');return}if(n.nodeType!==1||X.test(n.tagName))return;var b=B.test(n.tagName);if(b)o.push('\n');for(var c=n.firstChild;c;c=c.nextSibling)w(c,d+1);if(b)o.push('\n')}w(document.body,0);var L=o.join('').split('\n').map(function(l){return l.trim()}).filter(Boolean),D=/[0-9\u0660-\u0669]{1,2}:[0-5\u0660-\u0665][0-9\u0660-\u0669]/,C=/\u0627\u0644\u062f\u0631\u0648\u0633|lessons|lectures/i,K={};L.forEach(function(l,i){if(D.test(l)){K[i]=1;K[i-1]=1;K[i-2]=1}else if(C.test(l)&&l.length<60)K[i]=1});var r=[],g=0;L.forEach(function(l,i){if(K[i]){if(g>170)r.push(new Array(201).join('\u00b7'));r.push(l);g=0}else g+=l.length});if(!r.length){alert('\u0644\u0645 \u0623\u062c\u062f \u062f\u0631\u0648\u0633\u0627\u064b \u0628\u0645\u062f\u062f \u0641\u064a \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062d\u0629');return}var m=document.querySelector('meta[property="og:title"]'),h=document.querySelector('h1'),x={u:location.href,t:(m&&m.content)||(h&&h.innerText)||document.title,x:r.join('\n').slice(0,20000)};location.href=` + APP + String.raw`+'\x23grab='+encodeURIComponent(JSON.stringify(x))})();`;
 }
 const normUrl = (u) => {
+  const yr = youtubeRef(u);
+  if (yr) return 'yt:' + yr.kind + ':' + yr.id;
   try { const x = new URL(safeUrl(u)); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '')).toLowerCase(); } catch (e) { return ''; }
 };
 // يستقبل ما أرسله الزر في آخر الرابط (#grab=...)
@@ -1272,15 +1355,23 @@ function readGrab() {
   let d = null;
   try { d = JSON.parse(decodeURIComponent(raw)); } catch (e) { try { d = JSON.parse(raw); } catch (e2) { d = null; } }
   if (!d || typeof d.x !== 'string') { toast('تعذّرت قراءة ما أرسله زر المفضلة. حاولي مرة أخرى.'); return true; }
-  const r = parseLessons(d.x);
-  r.title = tidyTitle(d.t);
+  const ref = youtubeRef(d.u);
+  if (ref && ref.kind === 'playlist' && READER) {
+    toast('أقرأ قائمة يوتيوب…');
+    readYoutube(ref).then((r) => showGrab(r, d)).catch(() => showGrab(parseLessons(d.x), d));
+    return true;
+  }
+  showGrab(parseLessons(d.x), d);
+  return true;
+}
+function showGrab(r, d) {
+  r.title = r.title || tidyTitle(d.t);
   r.url = safeUrl(d.u) ? String(d.u).slice(0, 600) : '';
   r.from = 'grab';
   const match = r.url ? sources().find((s) => s.kind !== 'video' && normUrl(s.url) === normUrl(r.url)) : null;
   ui.sheet = { type: 'grab', draft: r, target: match ? match.id : 'new' };
   if (ui.view === 'session' || ui.view === 'end') { ui.pendingGrab = { draft: r, target: ui.sheet.target }; ui.sheet = null; toast('وصلت الدروس، وستظهر بعد إنهاء الجلسة'); }
   render();
-  return true;
 }
 function grabTargets(r) {
   const order = { active: 0, waiting: 1, archived: 2, done: 3 };
@@ -1318,7 +1409,7 @@ function saveGrab() {
   let id;
   if (target === 'new') {
     id = uid();
-    put('sources', { id, createdAt: Date.now(), status: 'waiting', name: r.title || 'كورس جديد', url: r.url || '', kind: 'course', goal: 'clients', bought: true, track: '', totalMin, lessons: mergeDone(null, r.lessons) });
+    put('sources', { id, createdAt: Date.now(), status: 'waiting', name: r.title || 'كورس جديد', url: r.url || '', kind: r.yt === 'playlist' ? 'playlist' : 'course', goal: 'clients', bought: true, track: '', totalMin, lessons: mergeDone(null, r.lessons) });
     toast('أُضيف إلى قائمة الانتظار مع ' + plural(r.lessons.length, W_L));
   } else {
     const s = S.sources[target];
@@ -1475,6 +1566,7 @@ const actions = {
   'jump-next': () => { const box = document.querySelector('.lessons-box'); if (box) { scrollBoxToNext(box); const nx = box.querySelector('.lesson.next'); if (nx) nx.focus({ preventScroll: true }); } },
   'ask-prev-no': () => { if (ui.sheet) ui.sheet.askUpTo = null; render(); },
   'read-link': (el) => doRead(el.dataset.scope),
+  'read-video': () => doReadVideo(),
   'save-grab': () => saveGrab(),
   'work-add': () => { ui.sheet = newWorkSheet(); render(); },
   'work-save': () => saveWork(),

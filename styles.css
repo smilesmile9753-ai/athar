@@ -545,3 +545,4 @@ button.tile { border: none; font: inherit; color: inherit; text-align: right; cu
 }
 .wslot.has { flex-direction: column; justify-content: flex-end; align-items: stretch; }
 .wslot.has .wslot-c { width: 100%; margin-top: 0; }
+#src-form:not([data-kind="video"]) .only-video { display: none; }
