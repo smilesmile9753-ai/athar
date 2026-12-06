@@ -1,3 +1,10 @@
 // إعدادات مشروع Firebase الخاص بتطبيق «أثر».
-// تبقى فارغة حتى تُنشئي المشروع، ويعمل التطبيق قبلها على جهاز واحد دون مزامنة.
-window.ATHAR_FIREBASE = null;
+// هذه البيانات ليست سرية: ما يحمي بياناتك هو قواعد الأمان وكلمة مرورك.
+window.ATHAR_FIREBASE = {
+  apiKey: "AIzaSyBO8SDWp8bpA__ciafYnzH1kJEgTFcS1R4",
+  authDomain: "athar-1a2b3.firebaseapp.com",
+  projectId: "athar-1a2b3",
+  storageBucket: "athar-1a2b3.firebasestorage.app",
+  messagingSenderId: "163231020268",
+  appId: "1:163231020268:web:e0401b76ca39289b4d61c9"
+};
