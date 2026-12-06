@@ -1,7 +1,7 @@
-// «أثر» — الإصدار 2.0.0
+// «أثر» — الإصدار 2.0.1
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1', pushedImg: 'athar.pushedimg.v1' };
 const DAY = 86400000;
@@ -163,13 +163,9 @@ function sumSec(from, to) { return sessions().filter((s) => s.start >= from && s
 function daysWith(from, to, id) { return new Set(sessions().filter((s) => s.start >= from && s.start < to && (!id || s.sourceId === id)).map((s) => dateKey(s.start))).size; }
 const totalSec = () => sessions().reduce((a, s) => a + (s.seconds || 0), 0);
 /* ---------- الاستوديو ---------- */
-const APP_EVERY = 2 * 3600; // تطبيق بعد كل ساعتين من التعلّم
+// الاستوديو بلا مؤقّت: تضيفين أعمالك متى شئتِ (أُلغي «تطبيق كل ساعتين» بطلبها)
 const works = () => live('works');
 function lastWorkAt() { let m = 0; works().forEach((w) => { if ((w.createdAt || 0) > m) m = w.createdAt; }); return m; }
-// وقت التعلّم منذ آخر عمل في الاستوديو (مع استثناء جلسة جارية تُحسب وحدها)
-function learnedSinceWork(skipId) { const t = lastWorkAt(); return sessions().filter((x) => x.start >= t && x.id !== skipId).reduce((a, x) => a + (x.seconds || 0), 0); }
-const studioPending = () => learnedSinceWork() >= APP_EVERY;
-const studioLeft = () => Math.max(0, APP_EVERY - learnedSinceWork());
 function studioCourse() {
   const a = active();
   if (a) return a;
@@ -400,9 +396,8 @@ function viewToday() {
   }
 
   const ws = weekStart(now);
-  const pend = studioPending();
   const tiles = `<section class="tiles">
-    <button class="card tile studio-tile${pend ? ' due' : ''}" data-act="go" data-view="studio">${gi('orange', 'palette', 44)}<div><div class="num">${pend ? 'بانتظارك' : dur(Math.max(60, studioLeft()))}</div><div class="cap">${pend ? 'تطبيق في الاستوديو' : 'على تطبيقك القادم'}</div></div></button>
+    <div class="card tile">${gi('pink', 'hourglass', 44)}<div><div class="num">${dur(sumSec(ws, addDays(ws, 7)))}</div><div class="cap">هذا الأسبوع</div></div></div>
     <div class="card tile">${gi('purple', 'clock', 44)}<div><div class="num">${hoursWord(totalSec())}</div><div class="cap">إجمالي التعلّم</div></div></div>
   </section>`;
 
@@ -496,23 +491,15 @@ function viewSession() {
       ${obj('pink', 'hourglass', 60, 'top:0;left:-4px')}
     </div>
     ${url ? `<a class="btn white" href="${esc(url)}" target="_blank" rel="noopener" style="padding:0 22px;font-size:15px">افتحي ${s.kind === 'video' ? 'الفيديو' : 'الكورس'}${esc(where)} ${ic('ext', 18)}</a>` : ''}
-    <div class="studio-chip">${gi('orange', 'palette', 34)}<span id="studio-left">${studioChipText()}</span></div>
     <div class="controls">
       <button class="round-btn" id="pause-btn" data-act="pause" aria-label="${run.pausedAt ? 'استئناف' : 'إيقاف مؤقت'}">${ic(run.pausedAt ? 'play' : 'pause', 22)}</button>
       <button class="btn glass" data-act="end-early" style="height:56px;padding:0 28px">إنهاء الجلسة</button>
     </div>
   </div>`;
 }
-function studioChipText() {
-  if (!run) return '';
-  const left = APP_EVERY - (learnedSinceWork(run.id) + elapsed(run));
-  return left > 0 ? `تطبيقك القادم بعد <b>${dur(Math.max(60, left))}</b> من التعلّم` : 'حان وقت تطبيق صغير بعد هذه الجلسة';
-}
 function tick() {
   if (ui.view !== 'session' || !run || run.state !== 'running') return;
   const el = elapsed(run);
-  const sc = document.getElementById('studio-left');
-  if (sc) { const t = studioChipText(); if (sc.innerHTML !== t) sc.innerHTML = t; }
   const left = run.planned - el;
   if (left <= 0) { finishRun('time'); return; }
   const t = document.getElementById('t-left');
@@ -575,19 +562,7 @@ function viewEnd() {
       <button class="btn purple" data-act="close-run">أنهي الجلسة</button>
     </div>
     <span style="font-size:12px;color:var(--muted)">الوقت الإضافي يُحسب في تقدّمك.</span>
-    ${studioEndPanel(sec)}
   </main>`;
-}
-function studioEndPanel(sec) {
-  if (!run || ui.studioLater === run.id) return '';
-  const now = learnedSinceWork();
-  if (now < APP_EVERY || now - sec >= APP_EVERY) return '';
-  return `<section class="panel studio-panel" style="align-self:stretch;text-align:center"><span class="bump" aria-hidden="true"></span>${obj('orange', 'palette', 72, 'top:-30px;left:50%;margin-left:-36px', -10)}
-    <h2>وصلتِ إلى ساعتين من التعلّم</h2>
-    <p class="sub">حان وقت تطبيق صغير مما تعلمتِه، تحفظينه في الاستوديو.</p>
-    <div class="row"><button class="btn glass grow" data-act="studio-later">لاحقاً</button><button class="btn pink grow2" data-act="work-now">أضيفي عملك الآن</button></div>
-    <p class="sub" style="font-size:12px">إن اخترتِ «لاحقاً» يبقى بانتظارك في صفحة اليوم، ولا يوقف تعلّمك.</p>
-  </section>`;
 }
 
 function viewDone() {
@@ -851,14 +826,6 @@ function workCard(w, small) {
 }
 function viewStudio() {
   const all = works().sort((a, b) => b.createdAt - a.createdAt);
-  const pend = studioPending();
-  const c = studioCourse();
-  const hero = `<section class="hero studio-hero">${obj('orange', 'palette', 66, 'top:-22px;left:14px')}${curl('top:50px;left:60px', 54, 40)}
-    <span class="label">${pend ? 'تطبيق بانتظارك' : 'تطبيقك القادم'}</span>
-    <p class="title">${pend ? (c ? `طبّقي شيئاً من «${esc(c.name)}»` : 'طبّقي شيئاً مما تعلمتِه') : `بعد ${dur(Math.max(60, studioLeft()))} من التعلّم`}</p>
-    <span class="label">${pend ? 'بعد ساعتين من التعلّم' : 'كل ساعتين من التعلّم: تطبيق صغير تحفظينه هنا.'}</span>
-    <div class="row"><button class="btn ${pend ? 'pink' : 'glass'} grow" data-act="work-add">${ic('plus', 20, 2.4)} ${pend ? 'أضيفي عملك' : 'أضيفي عملاً الآن'}</button></div>
-  </section>`;
   const counts = {};
   all.forEach((w) => { counts[w.sourceId || ''] = (counts[w.sourceId || ''] || 0) + 1; });
   const f = ui.studioFilter && counts[ui.studioFilter] ? ui.studioFilter : 'all';
@@ -869,7 +836,7 @@ function viewStudio() {
   const list = f === 'all' ? all : all.filter((w) => (w.sourceId || '') === f);
   const grid = all.length ? `<section class="wgrid">${list.map((w) => workCard(w)).join('')}</section>`
     : `<div class="card empty">${gi('orange', 'image', 48)}<p>هنا يُحفظ كل ما تصنعينه مما تتعلّمينه: تصميم واحد، أو «قبل وبعد».</p><button class="btn soft" data-act="work-add">أضيفي أول عمل</button></div>`;
-  return `<main class="page">${pageTop('الاستوديو', 'ما صنعتِه مما تعلمتِه', 'work-add', 'إضافة عمل')}${hero}${chips}${grid}</main>${nav('studio')}`;
+  return `<main class="page">${pageTop('الاستوديو', 'ما صنعتِه مما تعلمتِه', 'work-add', 'إضافة عمل')}${chips}${grid}</main>${nav('studio')}`;
 }
 function newWorkSheet() {
   const c = studioCourse();
@@ -1514,8 +1481,6 @@ const actions = {
   'work-view': (el) => { ui.sheet = { type: 'workview', id: el.dataset.id }; render(); },
   'work-delete': (el) => deleteWork(el.dataset.id),
   'studio-filter': (el) => { ui.studioFilter = el.dataset.id; render(); },
-  'studio-later': () => { if (run) ui.studioLater = run.id; render(); },
-  'work-now': () => { run = null; saveRun(); ui.view = 'studio'; ui.sheet = newWorkSheet(); render(); window.scrollTo(0, 0); },
   'copy-bookmarklet': () => copyBookmarklet(),
   'parse-paste': (el) => doPaste(el.dataset.scope),
   'save-lessons': () => {
