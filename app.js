@@ -1,7 +1,8 @@
-// «أثر» — الإصدار ١٫٠٫٠
+// «أثر» — الإصدار ١٫١٫٠
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
+const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1' };
 const DAY = 86400000;
 const $app = document.getElementById('app');
@@ -42,6 +43,7 @@ const W_H = ['ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة'];
 const W_M = ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'];
 const W_D = ['يوم واحد', 'يومان', 'أيام', 'يوماً'];
 const W_S = ['جلسة واحدة', 'جلستان', 'جلسات', 'جلسة'];
+const W_L = ['درس واحد', 'درسان', 'دروس', 'درساً'];
 function dur(sec) {
   const m = Math.round((sec || 0) / 60);
   const h = Math.floor(m / 60), r = m % 60;
@@ -95,7 +97,8 @@ const P = {
   pulse: '<path d="M4 12h3l2-5 4 10 2-5h5"/>',
   x: '<path d="M7 7l10 10M17 7L7 17"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
-  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>'
 };
 const PF = {
   play: '<path d="M8.5 5.8c0-.8.9-1.3 1.6-.9l8.4 5.4c.6.4.6 1.3 0 1.7l-8.4 5.4c-.7.4-1.6-.1-1.6-.9z"/>',
@@ -190,10 +193,45 @@ function pbar(pct, dark) {
   const p = Math.max(0, Math.min(100, pct));
   return `<div class="pbar${dark ? ' dark' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p)}"><div class="track"></div><div class="fill" style="width:${p}%"></div><div class="knob" style="right:${p}%"></div></div>`;
 }
+/* ---------- الدروس ---------- */
+const lessonsOf = (s) => (s && Array.isArray(s.lessons) && s.lessons.length ? s.lessons : null);
+function nextLesson(s) {
+  const L = lessonsOf(s);
+  if (!L) return null;
+  const i = L.findIndex((l) => !l.d);
+  return i < 0 ? null : { i, l: L[i] };
+}
+const lessonName = (l, i) => (l && l.t ? l.t : 'الدرس ' + ar(i + 1));
+function lessonClock(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
+  const two = (n) => String(n).padStart(2, '0');
+  return ar(h ? h + ':' + two(m) + ':' + two(x) : m + ':' + two(x));
+}
+function lessonsCount(done, n) {
+  const of = n === 1 ? 'درس واحد' : n === 2 ? 'درسين' : plural(n, W_L);
+  return ar(done) + ' من ' + of;
+}
+const sumLessons = (L) => (L || []).reduce((a, l) => a + (l.s || 0), 0);
+
 function progressOf(s) {
+  const L = lessonsOf(s);
+  if (L) {
+    let total = 0, done = 0, cnt = 0;
+    L.forEach((l) => { total += l.s || 0; if (l.d) { done += l.s || 0; cnt++; } });
+    return { done, total, pct: total ? (done / total) * 100 : (cnt / L.length) * 100, left: Math.max(0, total - done), lessons: L.length, doneCount: cnt, byLessons: true };
+  }
   const done = secFor(s.id);
   const total = (s.totalMin || 0) * 60;
   return { done, total, pct: total ? (done / total) * 100 : 0, left: Math.max(0, total - done) };
+}
+// سطر التقدّم تحت الشريط: بالدروس إن وُجدت، وإلا بالوقت
+function progMeta(p, dark) {
+  const strong = dark ? '<span style="font-weight:700">' : '<b>';
+  const close = dark ? '</span>' : '</b>';
+  const muted = dark ? '#EADCF3' : 'var(--muted)';
+  const main = p.byLessons ? lessonsCount(p.doneCount, p.lessons) : dur(p.done) + ' من ' + dur(p.total);
+  return `<div class="pmeta">${strong}${main}${close}<span style="color:${muted}">باقي ${dur(p.left)}</span></div>`;
 }
 const goalChip = (s) => s.goal ? `<span class="chip ${s.goal === 'brand' ? 'brand' : 'client'}">${GOAL[s.goal]}</span>` : '';
 function metaLine(s) {
@@ -201,7 +239,9 @@ function metaLine(s) {
   if (s.track) parts.push(esc(s.track));
   else if (s.kind === 'course') parts.push(esc(hostName(s.url) || 'منصة'));
   else parts.push('يوتيوب');
-  if (s.totalMin) parts.push(dur(s.totalMin * 60));
+  const L = lessonsOf(s);
+  if (L) { parts.push(plural(L.length, W_L)); parts.push(dur(sumLessons(L))); }
+  else if (s.totalMin) parts.push(dur(s.totalMin * 60));
   return parts.join(' · ');
 }
 
@@ -221,6 +261,7 @@ function viewToday() {
       <span class="label">الكورس النشط</span>
       <p class="title">${esc(a.name)}</p>
       <div class="chips">${a.track ? `<span class="chip glass">مسار: ${esc(a.track)}</span>` : ''}${a.goal ? `<span class="chip glass">الهدف: ${GOAL[a.goal]}</span>` : ''}</div>
+      ${nextLessonBlock(a)}
       <div class="start-row">
         <div class="field-col"><label for="mins">كم دقيقة اليوم؟</label>
           <div class="glass-input"><input id="mins" inputmode="numeric" autocomplete="off" value="${ar(prefs.mins || 25)}" aria-describedby="mins-unit"><span id="mins-unit">دقيقة</span></div></div>
@@ -258,12 +299,29 @@ function viewToday() {
   return `<main class="page">${brandTop()}${hero}${tiles}${weekly}</main>${nav('today')}`;
 }
 
+// الدرس التالي داخل بطاقة الكورس النشط في صفحة اليوم
+function nextLessonBlock(a) {
+  const L = lessonsOf(a);
+  if (!L) return '';
+  const p = progressOf(a);
+  const nx = nextLesson(a);
+  if (!nx) {
+    return `<div class="next-lesson"><span class="nl-main"><span class="nl-k">${lessonsCount(p.doneCount, p.lessons)}</span><span class="nl-t">أنهيتِ كل الدروس</span></span>
+      <button class="btn white nl-btn" data-act="complete" data-id="${esc(a.id)}">أنهيتُ الكورس</button></div>`;
+  }
+  return `<button class="next-lesson" data-act="details" data-id="${esc(a.id)}" aria-label="الدرس التالي: ${esc(lessonName(nx.l, nx.i))}، افتحي قائمة الدروس">
+    <span class="nl-main"><span class="nl-k">الدرس التالي · ${lessonsCount(p.doneCount, p.lessons)}</span><span class="nl-t">${ar(nx.i + 1)}. ${esc(lessonName(nx.l, nx.i))}</span></span>
+    <span class="nl-d">${lessonClock(nx.l.s)}</span></button>`;
+}
+
 function courseCard(a, label) {
   const p = progressOf(a);
+  const nx = nextLesson(a);
   return `<section class="card done-card">
     <div class="row" style="align-items:center;gap:12px">${gi(KIND[a.kind]?.color || 'purple', KIND[a.kind]?.icon || 'book', 48)}
       <div class="col" style="gap:2px"><span style="font-size:12px;color:var(--muted)">${label}</span><span style="font-size:17px;font-weight:800;line-height:1.4">${esc(a.name)}</span></div></div>
-    ${p.total ? pbar(p.pct) + `<div class="pmeta"><b>${dur(p.done)} من ${dur(p.total)}</b><span style="color:var(--muted)">باقي ${dur(p.left)}</span></div>` : ''}
+    ${p.total ? pbar(p.pct) + progMeta(p) : ''}
+    ${nx ? `<div class="next-row"><span>الدرس التالي</span><b>${ar(nx.i + 1)}. ${esc(lessonName(nx.l, nx.i))}</b><em>${lessonClock(nx.l.s)}</em></div>` : ''}
   </section>`;
 }
 
@@ -303,9 +361,11 @@ function viewSession() {
   const url = safeUrl(s.url);
   const host = hostName(s.url);
   const where = s.kind === 'course' ? (host ? ' في ' + host : '') : ' في يوتيوب';
+  const nx = nextLesson(s);
   return `<div class="session">
     <div class="col center" style="gap:6px"><div class="focus">${ic('moon', 18)}فعّلي وضع التركيز ليُسكت هاتفك</div></div>
     <h1>${esc(s.name)}</h1>
+    ${nx ? `<div class="lesson-chip"><span>الدرس ${ar(nx.i + 1)}</span><b>${esc(lessonName(nx.l, nx.i))}</b><span>${lessonClock(nx.l.s)}</span></div>` : ''}
     <div class="ring-wrap">
       <svg class="ring" viewBox="0 0 260 260" width="100%" height="100%" aria-hidden="true"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FCC0D4"/><stop offset="1" stop-color="#E2598B"/></linearGradient></defs>
         <circle cx="130" cy="130" r="110" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.16)" stroke-width="14"/>
@@ -336,6 +396,7 @@ setInterval(tick, 500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 
 function startRun(sourceId, minutes) {
+  ui.endTicked = 0; ui.endLessonOff = false;
   run = { id: uid(), sourceId, planned: Math.round(minutes * 60), startedAt: Date.now(), pausedAt: null, pausedMs: 0, state: 'running' };
   saveRun();
   go('session');
@@ -364,13 +425,21 @@ function viewEnd() {
   const sec = Math.round(elapsed(run));
   const today = dayStart(Date.now());
   const p = src.id ? progressOf(src) : { done: 0, total: 0 };
-  const askDone = src.id && src.kind !== 'video' && src.status === 'active' && p.total && p.done >= p.total;
+  const L = lessonsOf(src);
+  const nx = nextLesson(src);
+  const askDone = src.id && src.kind !== 'video' && src.status === 'active' && (L ? !nx : p.total && p.done >= p.total);
+  const askLesson = L && nx && !ui.endLessonOff ? `<section class="card done-card lesson-ask" style="align-self:stretch;text-align:right">
+      <span style="font-size:13px;color:var(--muted)">${ui.endTicked ? 'أحسنتِ. والدرس الذي بعده؟' : 'هل أنهيتِ هذا الدرس؟'}</span>
+      <b style="font-size:17px;line-height:1.5">${ar(nx.i + 1)}. ${esc(lessonName(nx.l, nx.i))}<span class="tclk">${lessonClock(nx.l.s)}</span></b>
+      <div class="row"><button class="btn soft grow" data-act="end-lesson-no">${ui.endTicked ? 'لا، توقفتُ هنا' : 'ليس بعد'}</button><button class="btn purple grow" data-act="end-lesson" style="height:44px;font-size:14px">${ic('check', 18, 2.6)} نعم، أنهيتُه</button></div>
+    </section>` : '';
   return `<main class="page no-nav" style="align-items:center;text-align:center;gap:12px;padding-top:calc(40px + env(safe-area-inset-top))">
     <span class="medal" aria-hidden="true" style="color:#fff">${ic('check', 44, 2.6)}</span>
     <h1 style="font-size:30px;font-weight:800;margin-top:6px">${run.reason === 'time' ? 'انتهى وقتك' : 'أنهيتِ الجلسة'}</h1>
     <p style="font-size:15px;line-height:1.7;color:var(--muted)">أُضيفت ${plural(Math.round(sec / 60), W_M)} إلى «${esc(src.name)}».</p>
-    <div class="chips" style="justify-content:center;gap:8px"><span class="pill">اليوم <b>${dur(sumSec(today, addDays(today, 1)))}</b></span>${src.kind !== 'video' && src.id ? `<span class="pill">في الكورس <b>${dur(p.done)}</b></span>` : ''}</div>
-    ${askDone ? `<section class="card done-card" style="align-self:stretch;text-align:right"><b style="font-size:16px">وصلتِ إلى نهاية مدة الكورس. هل أنهيتِه؟</b><div class="row"><button class="btn soft grow" data-act="not-done">ما زال فيه المزيد</button><button class="btn pink grow" data-act="mark-done" style="height:44px;font-size:14px">نعم، أنهيتُه</button></div></section>` : ''}
+    <div class="chips" style="justify-content:center;gap:8px"><span class="pill">اليوم <b>${dur(sumSec(today, addDays(today, 1)))}</b></span>${src.kind !== 'video' && src.id ? `<span class="pill">في الكورس <b>${L ? lessonsCount(p.doneCount, p.lessons) : dur(p.done)}</b></span>` : ''}</div>
+    ${askLesson}
+    ${askDone ? `<section class="card done-card" style="align-self:stretch;text-align:right"><b style="font-size:16px">${L ? 'أنهيتِ كل الدروس. هل أنهيتِ الكورس؟' : 'وصلتِ إلى نهاية مدة الكورس. هل أنهيتِه؟'}</b><div class="row"><button class="btn soft grow" data-act="not-done">ما زال فيه المزيد</button><button class="btn pink grow" data-act="mark-done" style="height:44px;font-size:14px">نعم، أنهيتُه</button></div></section>` : ''}
     <div class="col" style="align-self:stretch;margin-top:4px">
       <button class="btn outline" data-act="extend">أكملي ١٠ دقائق أخرى</button>
       <button class="btn purple" data-act="close-run">أنهي الجلسة</button>
@@ -419,7 +488,7 @@ function viewSources() {
       ${curl('top:12px;left:16px', 56, 42)}
       <span class="chips" style="max-width:72%"><span class="label" style="font-size:12px">الكورس النشط</span>${a.track ? `<span class="chip glass">${esc(a.track)}</span>` : ''}</span>
       <span style="font-size:18px;font-weight:800;line-height:1.4">${esc(a.name)}</span>
-      ${p.total ? pbar(p.pct, true) + `<span class="pmeta" style="width:100%"><span style="font-weight:700">${dur(p.done)} من ${dur(p.total)}</span><span style="color:#EADCF3">باقي ${dur(p.left)}</span></span>` : ''}
+      ${p.total ? pbar(p.pct, true) + progMeta(p, true).replace('<div class="pmeta">', '<span class="pmeta" style="width:100%">').replace(/<\/div>$/, '</span>') : ''}
     </button>`;
   }
   const tabs = [['waiting', 'الانتظار'], ['tracks', 'المسارات'], ['videos', 'فيديوهات'], ['done', 'المكتملة']];
@@ -433,13 +502,13 @@ function viewSources() {
     const ts = tracks();
     body = ts.length ? ts.map((t) => {
       const list = sources().filter((s) => (s.track || '').trim() === t && s.kind !== 'video').sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
-      const tot = list.reduce((m, s) => m + (s.totalMin || 0) * 60, 0);
-      const done = list.reduce((m, s) => m + secFor(s.id), 0);
+      const tot = list.reduce((m, s) => m + (progressOf(s).total || (s.totalMin || 0) * 60), 0);
+      const done = list.reduce((m, s) => m + Math.min(progressOf(s).done, progressOf(s).total || Infinity), 0);
       const st = { active: 'نشط', waiting: 'في الانتظار', done: 'مكتمل', archived: 'متروك' };
       return `<section class="card done-card">
         <div class="row" style="align-items:center;gap:12px">${gi('purple', 'layers', 48)}<div class="col" style="gap:2px"><h2 style="font-size:18px;font-weight:800">${esc(t)}</h2><span style="font-size:12px;color:var(--muted)">${plural(list.length, ['كورس واحد', 'كورسان', 'كورسات', 'كورساً'])}${tot ? ' · ' + dur(tot) : ''}</span></div></div>
         ${tot ? pbar((done / tot) * 100) + `<span style="font-size:12px;color:var(--muted)">${dur(done)} من المسار كله</span>` : ''}
-        <ol class="tlist">${list.map((s, i) => `<li class="${s.status === 'active' ? 'on' : s.status === 'done' ? 'done' : ''}"><span class="n">${ar(i + 1)}</span><button class="nm" data-act="details" data-id="${esc(s.id)}" style="border:none;background:none;text-align:right;padding:0;color:inherit">${esc(s.name)}</button><span class="st">${st[s.status] || ''}${s.totalMin ? ' · ' + dur(s.totalMin * 60) : ''}</span></li>`).join('')}</ol>
+        <ol class="tlist">${list.map((s, i) => `<li class="${s.status === 'active' ? 'on' : s.status === 'done' ? 'done' : ''}"><span class="n">${ar(i + 1)}</span><button class="nm" data-act="details" data-id="${esc(s.id)}" style="border:none;background:none;text-align:right;padding:0;color:inherit">${esc(s.name)}</button><span class="st">${st[s.status] || ''}${progressOf(s).total ? ' · ' + dur(progressOf(s).total) : ''}</span></li>`).join('')}</ol>
       </section>`;
     }).join('') : `<div class="card empty"><p>لا توجد مسارات بعد. عند إضافة كورس من باقة، اكتبي اسم الباقة في خانة «المسار».</p><button class="btn soft" data-act="add">أضيفي كورساً</button></div>`;
   } else if (ui.tab === 'videos') {
@@ -467,7 +536,9 @@ function viewSheet() {
   let inner = '';
   if (sh.type === 'form') inner = formSheet(sh);
   else if (sh.type === 'details') inner = detailsSheet(S.sources[sh.id]);
-  return `<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="${sh.type === 'form' ? 'مصدر' : 'تفاصيل'}">
+  else if (sh.type === 'lessons') inner = lessonsSheet(S.sources[sh.id]);
+  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس' }[sh.type] || 'نافذة';
+  return `<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="${label}">
     <button class="close" data-act="close-sheet" aria-label="إغلاق">${ic('x', 18, 2.4)}</button>${inner}</div></div>`;
 }
 const seg = (name, opts, val) => `<div class="seg" role="radiogroup">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}"${v === val ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
@@ -476,12 +547,15 @@ function formSheet(sh) {
   const kind = s ? s.kind : (sh.kind || 'course');
   const h = s && s.kind !== 'video' && s.totalMin ? Math.floor(s.totalMin / 60) : '';
   const m = s && s.totalMin ? (s.kind === 'video' ? s.totalMin : s.totalMin % 60) : '';
-  return `<form id="src-form" data-kind="${kind}" class="col" style="gap:14px" novalidate>
+  const L = s ? lessonsOf(s) : null;
+  return `<form id="src-form" data-kind="${kind}" data-lessons="${L ? '1' : ''}" class="col" style="gap:14px" novalidate>
     <h2>${s ? 'تعديل المصدر' : 'إضافة مصدر'}</h2>
     <label class="fld"><span>الرابط (اختياري)</span><input name="url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://" value="${esc(s ? s.url : '')}"></label>
+    ${s ? '' : lessonPicker('f', false)}
     <label class="fld"><span>الاسم</span><input name="name" autocomplete="off" placeholder="مثل: تصميم الإنفوجرافيك" value="${esc(s ? s.name : '')}"></label>
     <div class="fld"><span>النوع</span>${seg('kind', [['course', 'كورس منصة'], ['playlist', 'قائمة تشغيل'], ['video', 'فيديو مفرد']], kind)}</div>
-    <div class="fld"><span>المدة الكلية</span><div class="dur"><input class="only-long" name="hours" inputmode="numeric" autocomplete="off" value="${ar(h)}" aria-label="الساعات"><em class="only-long">ساعة</em><input name="minutes" inputmode="numeric" autocomplete="off" value="${ar(m)}" aria-label="الدقائق"><em>دقيقة</em></div></div>
+    <div class="fld"><span>المدة الكلية</span><div class="dur"><input class="only-long" name="hours" inputmode="numeric" autocomplete="off" value="${ar(h)}" aria-label="الساعات"><em class="only-long">ساعة</em><input name="minutes" inputmode="numeric" autocomplete="off" value="${ar(m)}" aria-label="الدقائق"><em>دقيقة</em></div>
+      <div class="dur-lessons" id="f-lsum">${L ? 'تُحسب من الدروس: ' + dur(sumLessons(L)) : ''}</div></div>
     <div class="two"><div class="fld"><span>الهدف</span>${seg('goal', [['clients', 'عملاء'], ['brand', 'براند']], s ? s.goal : 'clients')}</div>
       <div class="fld only-course"><span>الشراء</span>${seg('bought', [['yes', 'اشتريته'], ['no', 'لم أشترِه']], s && s.bought === false ? 'no' : 'yes')}</div></div>
     <label class="fld only-long"><span>المسار أو الباقة (اختياري)</span><input name="track" list="tracks-list" autocomplete="off" placeholder="مثل: باقة تطوير المصمم" value="${esc(s ? s.track || '' : '')}"><datalist id="tracks-list">${tracks().map((t) => `<option value="${esc(t)}"></option>`).join('')}</datalist></label>
@@ -510,13 +584,65 @@ function detailsSheet(s) {
   } else if (s.status === 'done') {
     actions = `<p class="sub">اكتمل في ${esc(fShort(s.doneAt))}.</p>`;
   }
+  const L = lessonsOf(s);
+  const lessonsBtn = !L && s.kind !== 'video' && s.status !== 'deleted'
+    ? `<button class="btn white" data-act="lessons-sheet" data-id="${esc(s.id)}">${ic('list', 20)} أضيفي دروس الكورس</button>` : '';
   return `<div class="col center" style="gap:6px;padding:0 30px"><span class="sub">${KIND[s.kind]?.label || ''}</span><h2>${esc(s.name)}</h2></div>
     <div class="info">
       <div class="chips">${s.track ? `<span class="chip glass">مسار: ${esc(s.track)}</span>` : ''}${s.goal ? `<span class="chip glass">الهدف: ${GOAL[s.goal]}</span>` : ''}${s.kind === 'course' && s.bought === false ? '<span class="chip glass">لم يُشترَ بعد</span>' : ''}</div>
-      ${p.total && s.kind !== 'video' ? pbar(p.pct, true) + `<div class="pmeta"><span style="font-weight:700">${dur(p.done)} من ${dur(p.total)}</span><span style="color:#EADCF3">باقي ${dur(p.left)}</span></div>` : (s.totalMin ? `<span>المدة: ${dur(s.totalMin * 60)}</span>` : '')}
+      ${p.total && s.kind !== 'video' ? pbar(p.pct, true) + progMeta(p, true) : (s.totalMin ? `<span>المدة: ${dur(s.totalMin * 60)}</span>` : '')}
+      ${L && s.kind !== 'video' && secFor(s.id) ? `<span style="font-size:12px;color:#EADCF3">وقت جلساتك فيه: ${dur(secFor(s.id))}</span>` : ''}
     </div>
-    ${actions}${linkBtn}
+    ${actions}${lessonsBtn}
+    ${L && s.kind !== 'video' ? lessonsList(s) : ''}
+    ${linkBtn}
     <div class="row"><button class="btn glass grow" data-act="edit" data-id="${esc(s.id)}">${ic('edit', 18)} تعديل</button><button class="btn glass grow" data-act="delete" data-id="${esc(s.id)}">حذف</button></div>`;
+}
+
+// قائمة الدروس مع علامات ✓ التي تضعها بنفسها
+function lessonsList(s) {
+  const L = lessonsOf(s);
+  const p = progressOf(s);
+  const nx = nextLesson(s);
+  const ask = ui.sheet && ui.sheet.askUpTo;
+  const rows = L.map((l, i) => {
+    const isNext = nx && nx.i === i;
+    const row = `<button class="lesson${l.d ? ' done' : ''}${isNext ? ' next' : ''}" data-act="lesson" data-id="${esc(s.id)}" data-i="${i}" aria-pressed="${l.d ? 'true' : 'false'}">
+      <span class="bx" aria-hidden="true">${l.d ? ic('check', 15, 3) : ''}</span>
+      <span class="lt"><span class="ln">${ar(i + 1)}</span>${esc(lessonName(l, i))}${isNext ? '<em> · التالي</em>' : ''}</span>
+      <span class="ld">${lessonClock(l.s)}</span></button>`;
+    const askRow = ask === i ? `<div class="ask-prev" role="status"><span>هل شاهدتِ الدروس التي قبله أيضاً؟</span>
+      <div class="row"><button class="btn soft grow" data-act="ask-prev-no">لا</button><button class="btn purple grow" data-act="lessons-upto" data-id="${esc(s.id)}" data-i="${i}" style="height:44px;font-size:14px">نعم، علّميها كلها</button></div></div>` : '';
+    return row + askRow;
+  }).join('');
+  return `<section class="lessons" aria-label="دروس الكورس">
+    <div class="lessons-head"><span class="col" style="gap:0"><b>الدروس</b><span>${lessonsCount(p.doneCount, p.lessons)} · اضغطي الدرس لتضعي ✓</span></span>
+      <button class="link" data-act="lessons-sheet" data-id="${esc(s.id)}">تحديث القائمة</button></div>
+    ${rows}</section>`;
+}
+
+// نافذة إضافة الدروس: قراءة من الرابط، أو لصق القائمة
+function lessonsSheet(s) {
+  if (!s) return '<p class="sub">لم يعد هذا المصدر موجوداً.</p>';
+  const had = lessonsOf(s);
+  return `<div class="col center" style="gap:6px;padding:0 30px"><h2>${had ? 'تحديث دروس الكورس' : 'أضيفي دروس الكورس'}</h2><span class="sub">${esc(s.name)}</span></div>
+    <label class="fld"><span>رابط صفحة الكورس</span><input id="ls-url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://" value="${esc(s.url || '')}"></label>
+    ${lessonPicker('ls', true)}
+    ${had ? '<p class="sub">علامات ✓ التي وضعتِها تبقى على الدروس نفسها.</p>' : ''}
+    <div class="row"><button type="button" class="btn glass grow" data-act="close-sheet">إلغاء</button><button type="button" class="btn pink grow2" data-act="save-lessons" disabled>احفظي الدروس</button></div>
+    ${had ? `<button type="button" class="link" data-act="clear-lessons" data-id="${esc(s.id)}" style="color:#FCE3EC;align-self:center">احذفي قائمة الدروس وارجعي للمدة فقط</button>` : ''}`;
+}
+function lessonPicker(scope, main) {
+  return `<div class="lp${scope === 'f' ? ' only-long' : ''}">
+    <button type="button" class="btn ${main ? 'pink' : 'glass'}" data-act="read-link" data-scope="${scope}">${ic('link', 18)} اقرئي الدروس من الرابط</button>
+    <div class="result" id="${scope}-result" role="status" hidden></div>
+    <details class="paste" id="${scope}-paste-box"><summary>أو الصقي قائمة الدروس بنفسك</summary>
+      <div class="col" style="margin-top:10px">
+        <span class="sub" style="text-align:right">انسخي قائمة الدروس من صفحة الكورس والصقيها هنا، أو اكتبي كل درس في سطر ومعه مدته.</span>
+        <textarea id="${scope}-paste" dir="auto" aria-label="قائمة الدروس" placeholder="01: مقدمة عن الدورة 7:16&#10;02: البرامج والتقنيات 3:49"></textarea>
+        <button type="button" class="btn glass" data-act="parse-paste" data-scope="${scope}">استخرجي الدروس</button>
+      </div></details>
+  </div>`;
 }
 
 /* ---------- تقدّمي ---------- */
@@ -582,6 +708,10 @@ function viewSettings() {
   return `<main class="page no-nav">
     <header class="top" style="justify-content:flex-start"><button class="icon-btn" data-act="go" data-view="today" aria-label="رجوع">${ic('chevR', 20, 2.2)}</button><h1 style="font-size:28px;font-weight:800">الإعدادات</h1></header>
     <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('purple', 'cloud', 42)}<h2>المزامنة</h2></div>${syncRows}</section>
+    <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('orange', 'list', 42)}<h2>الدروس</h2></div>
+      <div class="set-row"><span class="tx"><b>قراءة الدروس من رابط الكورس</b><span>${READER ? 'تعمل مع صفحات الكورسات المفتوحة للجميع. إن كانت الدروس خلف تسجيل الدخول، انسخيها والصقيها.' : 'تحتاج وسيط Cloudflare في config.js. إلى ذلك الحين يمكنك لصق قائمة الدروس.'}</span></span><span class="tag${READER ? '' : ' warn'}">${READER ? 'مفعّلة' : 'غير مفعّلة'}</span></div>
+      <div class="set-row"><span class="tx"><b>قوائم تشغيل يوتيوب</b><span>قراءتها تلقائياً تأتي في تحديث لاحق.</span></span><span class="tag warn">لاحقاً</span></div>
+    </section>
     <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('pink', 'moon', 42)}<h2>وضع التركيز</h2></div>
       <div class="set-row"><span class="tx"><b>عند بدء الجلسة</b><span>فعّليه من مركز التحكم في الآيباد أو الآيفون. إن كان خيار «المشاركة بين الأجهزة» مفعّلاً في إعدادات التركيز، يُسكت هاتفك معه.</span></span></div>
       <div class="set-row"><span class="tx"><b>العملاء المسموح لهم</b><span>تحددينهم مرة واحدة من إعدادات وضع التركيز في جهازك.</span></span></div>
@@ -614,20 +744,288 @@ function viewLogin() {
   </main>`;
 }
 
+/* ---------------- قراءة الدروس ---------------- */
+// تحويل الأرقام العربية والفارسية إلى أرقام لاتينية ليفهمها المحلّل
+const normDigits = (t) => String(t || '')
+  .replace(/[٠-٩]/g, (d) => String(AR.indexOf(d)))
+  .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+const DUR_RE = /(^|[^\d:/.\-])(\d{1,2}):([0-5]\d)(?::([0-5]\d))?(?![\d:])/g;
+const EDGE_WORDS = /^(?:معاينة|مجاني|مجاناً|مجانا|مقفل|مغلق|مشاهدة|شاهد|preview|free|locked|watch|دقيقة|دقائق|ساعة|min|mins|minutes|sec)(?:\s+|$)|(?:\s+|^)(?:معاينة|مجاني|مجاناً|مجانا|مقفل|مغلق|مشاهدة|preview|free|locked|دقيقة|دقائق|min|mins|minutes)$/i;
+
+function cleanTitle(seg, far) {
+  let t = seg.replace(/\s+/g, ' ').trim();
+  // علامة رقم الدرس مثل «01:» أو «الدرس 3 -»: نأخذ النص الذي بعدها
+  const mark = /(?:^|\s)(?:الدرس|درس|المحاضرة|محاضرة|lesson|lecture|#)?\s*\d{1,3}\s*[:.)\-–—|]\s+(?=\S)/gi;
+  let cut = -1, mm;
+  while ((mm = mark.exec(t))) { cut = mm.index + mm[0].length; if (!far) break; }
+  if (cut > 0 && cut < t.length) t = t.slice(cut);
+  if (far && t.length > 90) {
+    const parts = t.split(/[.!?؟|»«\n]/).map((x) => x.trim()).filter(Boolean);
+    t = parts.length ? parts[parts.length - 1] : t;
+    if (t.length > 90) t = t.split(' ').slice(-8).join(' ');
+  }
+  t = t.replace(/^(?:الدرس|درس|المحاضرة|محاضرة|lesson|lecture)\s*\d{1,3}\s*[:.)\-–—|]?\s*/i, '')
+    .replace(/^0\d{0,2}\s+/, '')
+    .replace(/^[\s•·▶►▸✓✔☐☑*\-–—|:،,.]+/, '')
+    .replace(/[\s•·\-–—|:،,]+$/, '');
+  for (let k = 0; k < 3; k++) t = t.replace(EDGE_WORDS, '').trim();
+  if (t.length > 140) t = t.slice(0, 139).trim() + '…';
+  return t;
+}
+
+// يستخرج الدروس ومددها من نص الصفحة أو من نص ملصوق
+function parseLessons(raw) {
+  // نسختان متطابقتان في الطول: الأصلية لعرض العناوين كما هي، والمحوّلة أرقامها للتحليل
+  const base = String(raw || '').replace(/\r/g, '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  const oLines = base.split('\n').map((l) => l.replace(/[ \t\u00a0]+/g, ' ').trim()).filter(Boolean);
+  const nLines = oLines.map(normDigits);
+  // بعض المنصات تكتب المدة قبل العنوان: نقلبها
+  const LEAD = /^(\d{1,2}:[0-5]\d(?::[0-5]\d)?)\s+(.+)$/;
+  const TRAIL = /(?:^|\s)\d{1,2}:[0-5]\d(?::[0-5]\d)?\s*$/;
+  let lead = 0, trail = 0;
+  nLines.forEach((l) => { if (TRAIL.test(l)) trail++; else if (LEAD.test(l)) lead++; });
+  if (lead >= 3 && lead > trail) {
+    nLines.forEach((n, i) => {
+      const m = !TRAIL.test(n) && n.match(LEAD);
+      if (!m) return;
+      const k = m[1].length, o = oLines[i];
+      nLines[i] = n.slice(k).trim() + ' ' + n.slice(0, k);
+      oLines[i] = o.slice(k).trim() + ' ' + o.slice(0, k);
+    });
+  }
+  const stream = nLines.join(' \n ');
+  const ostream = oLines.join(' \n ');
+  const text = stream;
+  const MARK_ONLY = /^(?:(?:الدرس|درس|المحاضرة|محاضرة|lesson|lecture|#)\s*)?\d{1,3}\s*[:.)\-–—|]?$/i;
+
+  const groups = [];
+  let g = null, last = 0, m;
+  DUR_RE.lastIndex = 0;
+  while ((m = DUR_RE.exec(stream))) {
+    const start = m.index + m[1].length;
+    const three = m[4] !== undefined;
+    const sec = three ? (+m[2]) * 3600 + (+m[3]) * 60 + (+m[4]) : (+m[2]) * 60 + (+m[3]);
+    const segN = stream.slice(last, start), segO = ostream.slice(last, start);
+    const segText = segN.replace(/\s+/g, ' ').trim();
+    const far = segText.length > 170;
+    // العنوان: آخر سطر له معنى قبل المدة (لا رقم الدرس وحده، ولا عنوان المحور الذي قبله)
+    let off = 0, nT = segN, oT = segO;
+    const parts = [];
+    segN.split('\n').forEach((part) => { parts.push([off, part]); off += part.length + 1; });
+    for (let k = parts.length - 1; k >= 0; k--) {
+      const t = parts[k][1].trim();
+      if (!t || MARK_ONLY.test(t)) continue;
+      nT = parts[k][1];
+      oT = segO.slice(parts[k][0], parts[k][0] + parts[k][1].length);
+      break;
+    }
+    if (!g || far) { g = []; groups.push(g); }
+    g.push({ sec, segText, nT: nT.replace(/\s+/g, ' ').trim(), oT: oT.replace(/\s+/g, ' ').trim() });
+    last = m.index + m[0].length;
+  }
+  const titleOf = (c) => {
+    const far = c.nT.length > 170;
+    const clean = cleanTitle(c.nT, far);
+    const i = clean.endsWith('…') ? -1 : c.nT.indexOf(clean);
+    return i >= 0 ? c.oT.slice(i, i + clean.length) : clean;
+  };
+
+  const build = (grp) => {
+    let items = grp
+      .filter((c) => c.sec >= 20 && c.sec <= 4 * 3600)
+      .filter((c) => !/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(c.segText) && !/\d{1,2}[-/.]\d{1,2}[-/.]\d{4}$/.test(c.segText))
+      .map((c) => ({ t: titleOf(c), s: c.sec }));
+    // المدة الكلية للكورس تظهر أول القائمة أو آخرها، وتساوي مجموع الدروس
+    if (items.length >= 3) {
+      const sum = items.reduce((a, x) => a + x.s, 0);
+      const isTotal = (x) => x && x.s > 600 && Math.abs(sum - 2 * x.s) <= Math.max(3, x.s * 0.003);
+      if (isTotal(items[0])) items = items.slice(1);
+      else if (isTotal(items[items.length - 1])) items = items.slice(0, -1);
+    }
+    const seen = new Set();
+    return items.filter((x) => { if (!x.t) return true; const k = x.t + '|' + x.s; if (seen.has(k)) return false; seen.add(k); return true; });
+  };
+  let best = [];
+  groups.forEach((grp) => { const it = build(grp); if (it.length > best.length) best = it; });
+
+  const lessons = best.slice(0, 600).map((x, i) => ({ t: x.t || 'الدرس ' + ar(i + 1), s: x.s, d: false }));
+  const total = sumLessons(lessons);
+  // ما تعرضه الصفحة نفسها، لنتأكد أن القراءة كاملة
+  const cm = text.match(/(?:عدد الدروس|الدروس|lessons|lectures)\s*(?:\(\s*(\d{1,4})\s*\)|:\s*(\d{1,4})(?![\d:]))/i) || text.match(/(\d{1,4})\s*(?:درساً|درسا|lessons|lectures)(?![\u0600-\u06FF\w])/i);
+  const pageCount = cm ? +(cm[1] || cm[2]) : 0;
+  let totalOk = false;
+  if (total) {
+    const re = /(?:^|[^\d:])(\d{1,3}):([0-5]\d):([0-5]\d)(?![\d:])/g;
+    let t;
+    while ((t = re.exec(text))) {
+      const v = (+t[1]) * 3600 + (+t[2]) * 60 + (+t[3]);
+      if (Math.abs(v - total) <= Math.max(60, total * 0.01)) { totalOk = true; break; }
+    }
+  }
+  return { lessons, total, pageCount, countOk: !!pageCount && pageCount === lessons.length, totalOk };
+}
+
+const BLOCK_TAGS = new Set(['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BR', 'BUTTON', 'DD', 'DETAILS', 'DIV', 'DL', 'DT', 'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR', 'UL']);
+function docText(doc) {
+  doc.querySelectorAll('script,style,noscript,svg,template,iframe,select,textarea,head').forEach((n) => n.remove());
+  const out = [];
+  const walk = (n, depth) => {
+    if (depth > 400) return;
+    if (n.nodeType === 3) { const t = n.nodeValue.replace(/\s+/g, ' ').trim(); if (t) out.push(t, ' '); return; }
+    if (n.nodeType !== 1) return;
+    const b = BLOCK_TAGS.has(n.tagName);
+    if (b) out.push('\n');
+    for (const c of n.childNodes) walk(c, depth + 1);
+    if (b) out.push('\n');
+  };
+  walk(doc.body || doc.documentElement, 0);
+  return out.join('');
+}
+function pageTitle(doc) {
+  const og = doc.querySelector('meta[property="og:title"]');
+  const h1 = doc.querySelector('h1');
+  const tt = doc.querySelector('title');
+  let t = (og && og.getAttribute('content')) || (h1 && h1.textContent) || (tt && tt.textContent) || '';
+  t = t.replace(/\s+/g, ' ').trim();
+  const parts = t.split(/\s[|–—]\s|\s-\s/);
+  if (parts.length > 1 && parts[parts.length - 1].length < 30 && parts[0].length >= 6) t = parts.slice(0, -1).join(' - ');
+  return t.slice(0, 120);
+}
+async function readLessonsFromUrl(rawUrl) {
+  const u = safeUrl(rawUrl);
+  if (!u || !hostName(u).includes('.')) throw { msg: 'اكتبي رابط صفحة الكورس أولاً' };
+  if (/(^|\.)(youtube\.com|youtu\.be)$/.test(hostName(u))) throw { msg: 'قراءة قوائم يوتيوب تأتي في تحديث لاحق. يمكنك لصق قائمة الفيديوهات بمددها هنا.', paste: true };
+  if (!READER) throw { msg: 'قراءة الروابط غير مفعّلة بعد. الصقي قائمة الدروس بدلاً منها.', paste: true };
+  if (navigator.onLine === false) throw { msg: 'لا يوجد اتصال بالإنترنت', paste: true };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 25000);
+  let res;
+  try { res = await fetch(READER + '/?url=' + encodeURIComponent(u), { signal: ctl.signal, cache: 'no-store' }); }
+  catch (e) { throw { msg: 'تعذّر الوصول إلى الوسيط. تأكدي من الإنترنت وحاولي بعد قليل، أو الصقي القائمة.', paste: true }; }
+  finally { clearTimeout(timer); }
+  if (!res.ok) throw { msg: res.status === 403 ? 'الوسيط لا يقبل الطلب من هنا. افتحي «أثر» من رابطه على GitHub.' : 'الموقع لم يسمح بفتح الصفحة. انسخي قائمة الدروس والصقيها هنا.', paste: true };
+  const html = await res.text();
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const title = pageTitle(doc);
+  const r = parseLessons(docText(doc));
+  if (!r.lessons.length) throw { msg: 'لم أجد دروساً بمدد في هذه الصفحة. ربما تظهر الدروس بعد تسجيل الدخول. انسخي القائمة والصقيها هنا.', paste: true };
+  r.title = title;
+  return r;
+}
+
+function resultHtml(r) {
+  const n = r.lessons.length;
+  let check = '';
+  if (r.countOk || r.totalOk) check = `<span class="hint">${ic('check', 15, 2.6)} يطابق ما تعرضه صفحة الكورس</span>`;
+  else if (r.pageCount && r.pageCount !== n) check = `<span class="bad">الصفحة تذكر ${plural(r.pageCount, W_L)}، ووجدتُ ${plural(n, W_L)}. راجعي القائمة بعد الحفظ.</span>`;
+  const prev = r.lessons.slice(0, 3).map((l) => `<li>${esc(l.t)}<span class="tclk">${lessonClock(l.s)}</span></li>`).join('');
+  const more = n > 3 ? `<span class="hint">… حتى «${esc(r.lessons[n - 1].t)}»</span>` : '';
+  return `<span class="ok">${ic('check', 18, 2.6)} وجدتُ ${plural(n, W_L)} · ${dur(r.total)}</span>${check}<ol>${prev}</ol>${more}`;
+}
+function applyDraft(scope, r) {
+  if (!ui.sheet) return;
+  ui.sheet.draft = r;
+  const box = document.getElementById(scope + '-result');
+  if (box) { box.hidden = false; box.innerHTML = resultHtml(r); }
+  const pb = document.getElementById(scope + '-paste-box');
+  if (pb) pb.open = false;
+  if (scope === 'f') {
+    const f = document.getElementById('src-form');
+    if (f) {
+      f.dataset.lessons = '1';
+      const nm = f.querySelector('[name=name]');
+      if (nm && !nm.value.trim() && r.title) nm.value = r.title;
+      const sum = document.getElementById('f-lsum');
+      if (sum) sum.textContent = 'تُحسب من الدروس: ' + dur(r.total);
+    }
+  } else {
+    const sv = document.querySelector('[data-act=save-lessons]');
+    if (sv) sv.disabled = false;
+  }
+}
+function readFailed(scope, msg, paste) {
+  if (!ui.sheet) return;
+  ui.sheet.draft = null;
+  const box = document.getElementById(scope + '-result');
+  if (box) { box.hidden = false; box.innerHTML = `<span class="bad">${esc(msg)}</span>`; }
+  const pb = document.getElementById(scope + '-paste-box');
+  if (pb && paste) pb.open = true;
+  if (scope === 'f') {
+    const f = document.getElementById('src-form');
+    const had = ui.sheet.id && lessonsOf(S.sources[ui.sheet.id]);
+    if (f && !had) f.dataset.lessons = '';
+  } else {
+    const sv = document.querySelector('[data-act=save-lessons]');
+    if (sv) sv.disabled = true;
+  }
+}
+async function doRead(scope) {
+  const sh = ui.sheet;
+  const urlEl = scope === 'f' ? document.querySelector('#src-form [name=url]') : document.getElementById('ls-url');
+  const btn = document.querySelector(`[data-act=read-link][data-scope=${scope}]`);
+  const label = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'أقرأ صفحة الكورس…'; }
+  try {
+    const r = await readLessonsFromUrl(urlEl ? urlEl.value : '');
+    if (ui.sheet !== sh) return;
+    r.from = 'link';
+    applyDraft(scope, r);
+  } catch (e) {
+    if (ui.sheet !== sh) return;
+    const known = e && typeof e.msg === 'string';
+    readFailed(scope, known ? e.msg : 'حدث خطأ أثناء القراءة. حاولي مرة أخرى، أو الصقي القائمة.', !known || !!e.paste);
+    if (urlEl && known && !e.paste) urlEl.focus();
+  } finally {
+    if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = label; }
+  }
+}
+function doPaste(scope) {
+  const ta = document.getElementById(scope + '-paste');
+  const txt = ta ? ta.value : '';
+  if (!txt.trim()) { readFailed(scope, 'الصقي قائمة الدروس في المربع أولاً', true); if (ta) ta.focus(); return; }
+  const r = parseLessons(txt);
+  if (!r.lessons.length) { readFailed(scope, 'لم أجد مدداً مثل ٧:١٦ في النص. اكتبي كل درس في سطر ومعه مدته، مثل: مقدمة الدورة 7:16', true); return; }
+  r.from = 'paste';
+  applyDraft(scope, r);
+}
+// يحافظ على علامات ✓ عند تحديث قائمة الدروس
+function mergeDone(oldL, newL) {
+  if (!oldL) return newL.map((l) => ({ t: l.t, s: l.s, d: false }));
+  const key = (l) => String(l.t || '').trim() + '|' + Math.round(l.s || 0);
+  const doneKeys = new Set(oldL.filter((l) => l.d).map(key));
+  const same = oldL.length === newL.length;
+  return newL.map((l, i) => ({ t: l.t, s: l.s, d: doneKeys.has(key(l)) || (same && !!oldL[i].d) }));
+}
+function updateLessons(id, fn) {
+  const s = S.sources[id];
+  const L = lessonsOf(s);
+  if (!L) return null;
+  const copy = { ...s, lessons: L.map((l) => ({ ...l })) };
+  fn(copy.lessons);
+  put('sources', copy);
+  return copy;
+}
+
 /* ---------------- الرسم ---------------- */
+const sheetKey = (sh) => (sh ? sh.type + ':' + (sh.id || '') : '');
+let lastSheetKey = '';
 function render() {
   needsRender = false;
   if (ui.view === 'session' && (!run || run.state !== 'running')) ui.view = run ? 'end' : 'today';
   if (ui.view === 'end' && (!run || run.state !== 'ended')) ui.view = 'today';
   document.body.dataset.view = ui.view;
+  const oldSheet = document.querySelector('.sheet');
+  const keepScroll = oldSheet && ui.sheet && sheetKey(ui.sheet) === lastSheetKey ? oldSheet.scrollTop : 0;
   const views = { today: viewToday, sources: viewSources, progress: viewProgress, settings: viewSettings, login: viewLogin, session: viewSession, end: viewEnd, done: viewDone };
   let html = (views[ui.view] || viewToday)();
   if (ui.sheet) html += viewSheet();
   $app.innerHTML = html;
+  lastSheetKey = sheetKey(ui.sheet);
+  if (keepScroll) { const sh = document.querySelector('.sheet'); if (sh) sh.scrollTop = keepScroll; }
   if (ui.view === 'session') tick();
 }
 function safeRender() {
-  const typing = ui.view === 'login' || (ui.sheet && ui.sheet.type === 'form');
+  const typing = ui.view === 'login' || (ui.sheet && (ui.sheet.type === 'form' || ui.sheet.type === 'lessons'));
   if (ui.view === 'session' || typing) { needsRender = true; return; }
   render();
 }
@@ -671,6 +1069,7 @@ const actions = {
     const el = elapsed(run, run.endedAt);
     run.pausedMs += now - run.endedAt; run.endedAt = null; run.state = 'running';
     run.planned = Math.ceil(el) + 600;
+    ui.endLessonOff = false;
     saveRun(); go('session');
   },
   'close-run': () => { run = null; saveRun(); go('today'); if (needsRender) render(); },
@@ -699,6 +1098,53 @@ const actions = {
     s.deleted = true; s.status = 'deleted'; put('sources', s); ui.sheet = null; render();
   },
   'show-done': (el) => go('done', { doneId: el.dataset.id }),
+  'lessons-sheet': (el) => { ui.sheet = { type: 'lessons', id: el.dataset.id }; render(); const u = document.getElementById('ls-url'); if (u && !u.value) u.focus(); },
+  lesson: (el) => {
+    const i = Number(el.dataset.i);
+    const s = updateLessons(el.dataset.id, (L) => { if (L[i]) L[i].d = !L[i].d; });
+    if (!s) return;
+    if (ui.sheet) ui.sheet.askUpTo = s.lessons[i].d && s.lessons.slice(0, i).some((l) => !l.d) ? i : null;
+    render();
+  },
+  'lessons-upto': (el) => {
+    const i = Number(el.dataset.i);
+    let n = 0;
+    updateLessons(el.dataset.id, (L) => { for (let j = 0; j <= i && j < L.length; j++) if (!L[j].d) { L[j].d = true; n++; } });
+    if (ui.sheet) ui.sheet.askUpTo = null;
+    render();
+    if (n) toast('وُضعت ✓ على ' + plural(n, W_L));
+  },
+  'ask-prev-no': () => { if (ui.sheet) ui.sheet.askUpTo = null; render(); },
+  'read-link': (el) => doRead(el.dataset.scope),
+  'parse-paste': (el) => doPaste(el.dataset.scope),
+  'save-lessons': () => {
+    const sh = ui.sheet; const s = sh && S.sources[sh.id]; const d = sh && sh.draft;
+    if (!s || !d) return;
+    const copy = { ...s, lessons: mergeDone(lessonsOf(s), d.lessons), totalMin: Math.max(1, Math.round(d.total / 60)) };
+    const u = document.getElementById('ls-url');
+    if (u && u.value.trim() && d.from === 'link') copy.url = u.value.trim();
+    put('sources', copy);
+    ui.sheet = { type: 'details', id: s.id };
+    render();
+    toast('حُفظت الدروس: ' + plural(copy.lessons.length, W_L));
+  },
+  'clear-lessons': (el) => {
+    const s = S.sources[el.dataset.id]; if (!s) return;
+    if (!confirm('حذف قائمة الدروس؟ يرجع تقدّم هذا الكورس ليُحسب بوقت الجلسات.')) return;
+    const copy = { ...s, lessons: null };
+    put('sources', copy);
+    ui.sheet = { type: 'details', id: s.id };
+    render();
+  },
+  'end-lesson': () => {
+    const src = run && S.sources[run.sourceId];
+    const nx = nextLesson(src);
+    if (!nx) return;
+    updateLessons(src.id, (L) => { L[nx.i].d = true; });
+    ui.endTicked = (ui.endTicked || 0) + 1;
+    render();
+  },
+  'end-lesson-no': () => { ui.endLessonOff = true; render(); },
   'month-prev': () => { const d = new Date(ui.month); d.setMonth(d.getMonth() - 1); ui.month = d.getTime(); render(); },
   'month-next': () => { const d = new Date(ui.month); d.setMonth(d.getMonth() + 1); if (d.getTime() <= monthStart(Date.now())) { ui.month = d.getTime(); render(); } },
   export: () => {
@@ -749,6 +1195,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target && e.target.id === 'mins') { e.preventDefault(); actions.start(); }
+  if (e.key === 'Enter' && e.target && e.target.id === 'ls-url') { e.preventDefault(); doRead('ls'); }
   if (e.key === 'Escape' && ui.sheet) { ui.sheet = null; render(); }
 });
 document.addEventListener('submit', (e) => {
@@ -765,16 +1212,24 @@ function saveSourceForm(f) {
   const kind = String(fd.get('kind') || 'course');
   const hours = toNum(fd.get('hours'));
   const minutes = toNum(fd.get('minutes'));
-  const total = kind === 'video' ? Math.round(minutes || 0) : Math.round((hours || 0) * 60 + (minutes || 0));
-  if (!name) { err.textContent = 'اكتبي اسم المصدر'; return; }
-  if ((Number.isNaN(hours) && Number.isNaN(minutes)) || total <= 0) { err.textContent = kind === 'video' ? 'اكتبي مدة الفيديو بالدقائق' : 'اكتبي المدة الكلية بالساعات والدقائق'; return; }
-  if ((!Number.isNaN(hours) && hours < 0) || (!Number.isNaN(minutes) && minutes < 0)) { err.textContent = 'المدة لا تكون بالسالب'; return; }
   const id = ui.sheet.id;
-  const s = id ? { ...S.sources[id] } : { id: uid(), createdAt: Date.now(), status: kind === 'video' ? 'library' : 'waiting' };
+  const old = id ? S.sources[id] : null;
+  // الدروس: المقروءة الآن من الرابط، أو الموجودة سابقاً في الكورس
+  const draft = kind !== 'video' && ui.sheet.draft ? ui.sheet.draft.lessons : null;
+  const lessons = kind === 'video' ? null : (draft ? mergeDone(lessonsOf(old), draft) : lessonsOf(old));
+  const total = lessons ? Math.max(1, Math.round(sumLessons(lessons) / 60))
+    : kind === 'video' ? Math.round(minutes || 0) : Math.round((hours || 0) * 60 + (minutes || 0));
+  if (!name) { err.textContent = 'اكتبي اسم المصدر'; return; }
+  if (!lessons) {
+    if ((Number.isNaN(hours) && Number.isNaN(minutes)) || total <= 0) { err.textContent = kind === 'video' ? 'اكتبي مدة الفيديو بالدقائق' : 'اكتبي المدة الكلية بالساعات والدقائق، أو اقرئي الدروس من الرابط'; return; }
+    if ((!Number.isNaN(hours) && hours < 0) || (!Number.isNaN(minutes) && minutes < 0)) { err.textContent = 'المدة لا تكون بالسالب'; return; }
+  }
+  const s = id ? { ...old } : { id: uid(), createdAt: Date.now(), status: kind === 'video' ? 'library' : 'waiting' };
   s.name = name;
   s.url = String(fd.get('url') || '').trim();
   s.kind = kind;
   s.totalMin = total;
+  s.lessons = lessons || null;
   s.goal = String(fd.get('goal') || 'clients');
   s.bought = kind === 'course' ? fd.get('bought') !== 'no' : true;
   s.track = kind === 'video' ? '' : String(fd.get('track') || '').trim();
@@ -784,7 +1239,7 @@ function saveSourceForm(f) {
   put('sources', s);
   ui.sheet = null;
   if (ui.view === 'today') { render(); } else { ui.tab = kind === 'video' ? 'videos' : (s.status === 'waiting' ? 'waiting' : ui.tab); render(); }
-  toast(id ? 'حُفظ التعديل' : (kind === 'video' ? 'أُضيف إلى المكتبة' : 'أُضيف إلى قائمة الانتظار'));
+  toast(id ? 'حُفظ التعديل' : (kind === 'video' ? 'أُضيف إلى المكتبة' : 'أُضيف إلى قائمة الانتظار' + (lessons ? ' مع ' + plural(lessons.length, W_L) : '')));
 }
 
 async function importFile(file) {
