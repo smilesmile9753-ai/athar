@@ -1,7 +1,7 @@
-// «أثر» — الإصدار ١٫٢٫١
+// «أثر» — الإصدار 1.2.2
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1' };
 const DAY = 86400000;
@@ -10,7 +10,8 @@ const $app = document.getElementById('app');
 /* ---------------- أدوات ---------------- */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AR = '٠١٢٣٤٥٦٧٨٩';
-const ar = (v) => String(v).replace(/[0-9]/g, (d) => AR[d]);
+// الأرقام تُعرض بالإنجليزية (0-9) بطلبها؛ AR يبقى لقراءة الأرقام العربية التي تُكتب أو تُلصق
+const ar = (v) => String(v);
 const toNum = (s) => {
   const t = String(s ?? '').trim()
     .replace(/[٠-٩]/g, (d) => String(AR.indexOf(d)))
@@ -26,7 +27,7 @@ const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); r
 const dateKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const weekStart = (t) => { const d = new Date(dayStart(t)); const off = (d.getDay() + 1) % 7; d.setDate(d.getDate() - off); return d.getTime(); };
 const monthStart = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(1); return d.getTime(); };
-const fmt = (opts) => { try { return new Intl.DateTimeFormat('ar-EG-u-nu-arab', opts); } catch (e) { return new Intl.DateTimeFormat('ar', opts); } };
+const fmt = (opts) => { try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', opts); } catch (e) { return new Intl.DateTimeFormat('ar', opts); } };
 const F_LONG = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
 const F_SHORT = fmt({ day: 'numeric', month: 'long' });
 const F_MONTH = fmt({ month: 'long', year: 'numeric' });
@@ -293,7 +294,7 @@ function viewToday() {
     weekly = `<section class="col">
       <div class="sec-head"><h2>ملخص أسبوعك الماضي</h2><button class="link" data-act="dismiss-week">إخفاء</button></div>
       <div class="card lrow">${gi('purple', 'book', 40)}<div class="main"><span class="t">وقت التعلّم</span><span class="m">${esc(fShort(prev))} – ${esc(fShort(addDays(ws, -1)))}</span></div><span class="v">${dur(prevSec)}</span></div>
-      <div class="card lrow">${gi('lilac', 'calendar', 40)}<div class="main"><span class="t">أيام التعلّم</span><span class="m">من ٧ أيام</span></div><span class="v">${plural(daysWith(prev, ws), W_D)}</span></div>
+      <div class="card lrow">${gi('lilac', 'calendar', 40)}<div class="main"><span class="t">أيام التعلّم</span><span class="m">من 7 أيام</span></div><span class="v">${plural(daysWith(prev, ws), W_D)}</span></div>
     </section>`;
   }
   return `<main class="page">${brandTop()}${hero}${tiles}${weekly}</main>${nav('today')}`;
@@ -441,7 +442,7 @@ function viewEnd() {
     ${askLesson}
     ${askDone ? `<section class="card done-card" style="align-self:stretch;text-align:right"><b style="font-size:16px">${L ? 'أنهيتِ كل الدروس. هل أنهيتِ الكورس؟' : 'وصلتِ إلى نهاية مدة الكورس. هل أنهيتِه؟'}</b><div class="row"><button class="btn soft grow" data-act="not-done">ما زال فيه المزيد</button><button class="btn pink grow" data-act="mark-done" style="height:44px;font-size:14px">نعم، أنهيتُه</button></div></section>` : ''}
     <div class="col" style="align-self:stretch;margin-top:4px">
-      <button class="btn outline" data-act="extend">أكملي ١٠ دقائق أخرى</button>
+      <button class="btn outline" data-act="extend">أكملي 10 دقائق أخرى</button>
       <button class="btn purple" data-act="close-run">أنهي الجلسة</button>
     </div>
     <span style="font-size:12px;color:var(--muted)">الوقت الإضافي يُحسب في تقدّمك.</span>
@@ -735,7 +736,7 @@ function viewSettings() {
       <div class="set-row"><span class="tx"><b>احفظي نسخة من بياناتك</b><span>ملف تحتفظين به، وتسترجعينه على أي جهاز. الاسترجاع يدمج النسخة مع بياناتك ولا يحذف شيئاً.</span></span></div>
       <div class="row"><button class="btn soft grow" data-act="export">حفظ نسخة</button><label class="btn soft grow" style="cursor:pointer">استرجاع نسخة<input type="file" accept="application/json,.json" data-act="import" class="sr-only"></label></div>
     </section>
-    <p style="text-align:center;font-size:12px;color:var(--muted)">أثر · الإصدار ${ar(VERSION).replace(/\./g, '٫')}</p>
+    <p style="text-align:center;font-size:12px;color:var(--muted)">أثر · الإصدار ${VERSION}</p>
   </main>`;
 }
 
@@ -746,7 +747,7 @@ function viewLogin() {
       <h2>المزامنة بين أجهزتك</h2>
       <p class="sub">استخدمي البريد وكلمة المرور نفسيهما على الآيباد واللابتوب والآيفون. أول مرة اضغطي «إنشاء حساب».</p>
       <label class="fld"><span>البريد</span><input type="email" name="email" dir="ltr" autocomplete="email" inputmode="email"></label>
-      <label class="fld"><span>كلمة المرور (٦ أحرف على الأقل)</span><input type="password" name="pass" dir="ltr" autocomplete="current-password"></label>
+      <label class="fld"><span>كلمة المرور (6 أحرف على الأقل)</span><input type="password" name="pass" dir="ltr" autocomplete="current-password"></label>
       <p class="err" role="alert">${esc(ui.loginErr)}</p>
       <div class="row"><button type="submit" class="btn glass grow" data-mode="up"${ui.busy ? ' disabled' : ''}>إنشاء حساب</button><button type="submit" class="btn pink grow2" data-mode="in"${ui.busy ? ' disabled' : ''}>تسجيل الدخول</button></div>
       <button type="button" class="link" data-act="reset" style="color:#FCE3EC;align-self:center">نسيتُ كلمة المرور</button>
@@ -997,7 +998,7 @@ function doPaste(scope) {
   const txt = ta ? ta.value : '';
   if (!txt.trim()) { readFailed(scope, 'الصقي قائمة الدروس في المربع أولاً', true); if (ta) ta.focus(); return; }
   const r = parseLessons(txt);
-  if (!r.lessons.length) { readFailed(scope, 'لم أجد مدداً مثل ٧:١٦ في النص. اكتبي كل درس في سطر ومعه مدته، مثل: مقدمة الدورة 7:16', true); return; }
+  if (!r.lessons.length) { readFailed(scope, 'لم أجد مدداً مثل 7:16 في النص. اكتبي كل درس في سطر ومعه مدته، مثل: مقدمة الدورة 7:16', true); return; }
   r.from = 'paste';
   applyDraft(scope, r);
 }
@@ -1162,7 +1163,7 @@ function safeRender() {
 function readMinutes() {
   const el = document.getElementById('mins');
   const n = Math.round(toNum(el ? el.value : ''));
-  if (!n || n < 1 || n > 600) { toast('اكتبي عدد الدقائق، من ١ إلى ٦٠٠'); if (el) el.focus(); return null; }
+  if (!n || n < 1 || n > 600) { toast('اكتبي عدد الدقائق، من 1 إلى 600'); if (el) el.focus(); return null; }
   return n;
 }
 
@@ -1403,7 +1404,7 @@ function authMsg(e) {
   const c = (e && e.code) || '';
   if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found')) return 'البريد أو كلمة المرور غير صحيحين';
   if (c.includes('email-already-in-use')) return 'هذا البريد له حساب بالفعل. اضغطي «تسجيل الدخول».';
-  if (c.includes('weak-password')) return 'كلمة المرور قصيرة: ٦ أحرف على الأقل';
+  if (c.includes('weak-password')) return 'كلمة المرور قصيرة: 6 أحرف على الأقل';
   if (c.includes('invalid-email')) return 'اكتبي البريد بشكل صحيح';
   if (c.includes('network')) return 'لا يوجد اتصال بالإنترنت';
   if (c.includes('operation-not-allowed')) return 'تسجيل الدخول بالبريد غير مفعّل في Firebase بعد';
@@ -1415,7 +1416,7 @@ async function doLogin(f, mode) {
   if (!sync) { ui.loginErr = 'المزامنة غير جاهزة بعد'; render(); return; }
   const email = String(new FormData(f).get('email') || '').trim();
   const pass = String(new FormData(f).get('pass') || '');
-  if (!email || pass.length < 6) { ui.loginErr = 'اكتبي البريد وكلمة مرور من ٦ أحرف على الأقل'; render(); return; }
+  if (!email || pass.length < 6) { ui.loginErr = 'اكتبي البريد وكلمة مرور من 6 أحرف على الأقل'; render(); return; }
   ui.busy = true; ui.loginErr = ''; render();
   const keep = document.querySelector('#login-form');
   if (keep) { keep.querySelector('[name=email]').value = email; }

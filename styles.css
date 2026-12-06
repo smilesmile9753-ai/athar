@@ -405,7 +405,7 @@ button.next-lesson { cursor: pointer; }
 .result .ok { display: flex; gap: 8px; align-items: center; font-size: 16px; font-weight: 800; }
 .result .hint { color: #EADCF3; display: flex; gap: 6px; align-items: center; }
 .result .bad { color: #FFD3DE; font-weight: 700; }
-.result ol { margin: 0; padding: 0 20px 0 0; color: #EADCF3; list-style: arabic-indic; }
+.result ol { margin: 0; padding: 0 20px 0 0; color: #EADCF3; list-style: decimal; }
 .paste summary { cursor: pointer; font-size: 13px; color: #FCE3EC; font-weight: 700; padding: 6px 0; list-style: none; text-align: center; text-decoration: underline; text-underline-offset: 4px; }
 .paste summary::-webkit-details-marker { display: none; }
 .paste textarea {
@@ -454,7 +454,7 @@ button.next-lesson { cursor: pointer; }
 .bm-code { width: 100%; min-height: 90px; border: 1px solid #E2D5EA; border-radius: 14px; padding: 10px; font-size: 12px; direction: ltr; text-align: left; color: var(--ink); background: #FBF9FC; }
 .bm-code[hidden] { display: none; }
 .how summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--purple); padding: 4px 0; }
-.how ol { margin: 6px 0 0; padding: 0 20px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: #4A3F52; list-style: arabic-indic; }
+.how ol { margin: 6px 0 0; padding: 0 20px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: #4A3F52; list-style: decimal; }
 @media (min-width: 700px) { .tgt b { font-size: 17px; } .tgt em { font-size: 13px; } }
 
 /* ---------- مربع الدروس (١٫٢٫١) ---------- */
