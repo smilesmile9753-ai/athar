@@ -11,7 +11,7 @@ import {
 } from './fb-firestore.js';
 
 // الصور لا تُستمع لها كلها: تُجلب عند الحاجة فقط، حتى لا تُحمَّل كل الصور في كل مرة
-const COLS = ['sources', 'sessions', 'works'];
+const COLS = ['sources', 'sessions', 'works', 'profile'];
 
 export function createSync(cfg, api) {
   const app = initializeApp(cfg);

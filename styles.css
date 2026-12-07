@@ -546,3 +546,38 @@ button.tile { border: none; font: inherit; color: inherit; text-align: right; cu
 .wslot.has { flex-direction: column; justify-content: flex-end; align-items: stretch; }
 .wslot.has .wslot-c { width: 100%; margin-top: 0; }
 #src-form:not([data-kind="video"]) .only-video { display: none; }
+
+/* ---------- نقاش الأفكار (2.2) ---------- */
+.idea-btn { height: 48px; font-size: 14px; }
+.idea-card { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.26); border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; text-align: right; line-height: 1.7; }
+.idea-card .ik { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #FCE3EC; font-weight: 700; }
+.idea-card b { font-size: 16px; }
+.idea-card p { margin: 0; font-size: 13px; color: #F3EAF8; }
+.idea-card .row { gap: 18px; margin-top: 4px; }
+.idea-card .link { color: #FCE3EC; font-size: 13px; }
+.wview + .idea-card { margin-top: 2px; }
+
+.chat { display: flex; flex-direction: column; gap: 8px; max-height: min(46vh, 420px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 2px; }
+.chat > * { flex-shrink: 0; }
+.bub { max-width: 88%; border-radius: 18px; padding: 10px 13px; font-size: 14px; line-height: 1.8; text-align: right; word-wrap: break-word; }
+.bub.ai { background: #fff; color: var(--ink); align-self: flex-start; border-bottom-right-radius: 6px; }
+.bub.me { background: var(--pink); color: #fff; align-self: flex-end; border-bottom-left-radius: 6px; font-weight: 700; }
+.bub .ititle { display: block; font-size: 15px; font-weight: 800; color: var(--purple-d); margin-bottom: 2px; }
+.bub.typing { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.spin.dark { width: 16px; height: 16px; border-width: 2px; border-color: rgba(114, 63, 145, 0.25); border-top-color: var(--purple); }
+.qchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.qchips .c { height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.14); color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.qchips .c:disabled { opacity: 0.5; }
+.chat-in { display: flex; gap: 8px; align-items: center; }
+.chat-in input { flex: 1; min-width: 0; height: 46px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.32); background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-size: 14px; padding: 0 16px; outline: none; }
+.chat-in input::placeholder { color: rgba(255, 255, 255, 0.65); }
+.chat-in input:focus { border-color: #FCC0D4; }
+.chat-in .send { flex: none; width: 46px; height: 46px; border-radius: 50%; border: none; background: #fff; color: var(--purple); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.chat-in .send:disabled { opacity: 0.5; }
+
+.set-fld { display: flex; flex-direction: column; gap: 4px; }
+.set-fld b { font-size: 15px; }
+.set-fld > span { font-size: 13px; color: var(--muted); line-height: 1.6; }
+.set-fld textarea { margin-top: 6px; width: 100%; border: 1px solid #E2D5EA; border-radius: 14px; padding: 10px 12px; font: inherit; font-size: 14px; line-height: 1.7; color: var(--ink); background: #FBF9FC; resize: vertical; outline: none; }
+.set-fld textarea:focus { border-color: var(--purple); }
+@media (min-width: 700px) { .bub { font-size: 15px; } .chat { max-height: min(50vh, 520px); } }

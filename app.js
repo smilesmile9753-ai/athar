@@ -1,7 +1,7 @@
-// «أثر» — الإصدار 2.1.0
+// «أثر» — الإصدار 2.2.0
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1', pushedImg: 'athar.pushedimg.v1' };
 const DAY = 86400000;
@@ -105,7 +105,9 @@ const P = {
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.1-.3-.3-.5-.7-.5-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.3-4-7.6-9-7.6z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.2" r="1"/><circle cx="15" cy="7.8" r="1"/>',
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 15.5l-5-5-9 9"/>',
   upload: '<path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/>',
-  swap: '<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>'
+  swap: '<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>',
+  bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/>',
+  send: '<path d="M20 4L9.5 14.5"/><path d="M20 4l-6.5 16-4-6.5L3 9.5z"/>'
 };
 const PF = {
   play: '<path d="M8.5 5.8c0-.8.9-1.3 1.6-.9l8.4 5.4c.6.4.6 1.3 0 1.7l-8.4 5.4c-.7.4-1.6-.1-1.6-.9z"/>',
@@ -130,6 +132,7 @@ let S = loadJSON(K.state, null);
 if (!S || S.v !== 1 || !S.sources || !S.sessions) S = { v: 1, sources: {}, sessions: {}, meta: {} };
 if (!S.meta) S.meta = {};
 if (!S.works) S.works = {};
+if (!S.profile) S.profile = {};
 let pushed = loadJSON(K.pushed, {});
 let run = loadJSON(K.run, null);
 let prefs = loadJSON(K.prefs, { mins: 25 });
@@ -660,7 +663,8 @@ function viewSheet() {
   else if (sh.type === 'grab') inner = grabSheet(sh);
   else if (sh.type === 'work') inner = workSheet(sh);
   else if (sh.type === 'workview') inner = workViewSheet(S.works[sh.id]);
-  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس', grab: 'دروس من صفحة الكورس', work: 'إضافة عمل', workview: 'عمل في الاستوديو' }[sh.type] || 'نافذة';
+  else if (sh.type === 'idea') inner = ideaSheet(sh);
+  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس', grab: 'دروس من صفحة الكورس', work: 'إضافة عمل', workview: 'عمل في الاستوديو', idea: 'فكرة مع أثر' }[sh.type] || 'نافذة';
   return `<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="${label}">
     <button class="close" data-act="close-sheet" aria-label="إغلاق">${ic('x', 18, 2.4)}</button>${inner}</div></div>`;
 }
@@ -824,7 +828,9 @@ function workCard(w, small) {
     ? `<span class="wimg pair"><span class="ph">${im(w.imgs && w.imgs.b, 'قبل')}<span class="wtag">قبل</span></span><span class="ph after">${im(w.imgs && w.imgs.a, 'بعد')}<span class="wtag after">بعد</span></span><span class="swap" aria-hidden="true">${ic('swap', 14, 2.4)}</span></span>`
     : `<span class="wimg"><span class="ph">${im(w.imgs && w.imgs.s, 'صورة التصميم')}<span class="wtag">صورة</span></span></span>`;
   return `<button class="card wcard${small ? ' small' : ''}" data-act="work-view" data-id="${esc(w.id)}" aria-label="${w.kind === 'pair' ? 'قبل وبعد' : 'تصميم'}${src ? ' من ' + esc(src.name) : ''}، ${esc(fShort(w.createdAt))}">${art}
-    ${small ? '' : `<span class="wmeta"><span class="t">${src ? esc(src.name) : 'بدون كورس'}</span><span class="m">${esc(fShort(w.createdAt))}</span></span>`}</button>`;
+    ${small ? '' : w.idea && w.idea.t
+      ? `<span class="wmeta"><span class="t">${esc(w.idea.t)}</span><span class="m">${src ? esc(src.name) + ' · ' : ''}${esc(fShort(w.createdAt))}</span></span>`
+      : `<span class="wmeta"><span class="t">${src ? esc(src.name) : 'بدون كورس'}</span><span class="m">${esc(fShort(w.createdAt))}</span></span>`}</button>`;
 }
 function viewStudio() {
   const all = works().sort((a, b) => b.createdAt - a.createdAt);
@@ -857,6 +863,9 @@ function workSheet(sh) {
       <label class="wsrc"><span>من</span><select id="work-src" aria-label="من أي كورس؟">
         ${opts.map((x) => `<option value="${esc(x.id)}"${x.id === sh.sourceId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}
         <option value=""${!sh.sourceId ? ' selected' : ''}>بدون كورس</option></select></label></div>
+    ${sh.idea ? `<div class="idea-card"><span class="ik">${ic('bulb', 16)} الفكرة</span><b>${esc(sh.idea.t)}</b>${sh.idea.x ? `<p>${esc(sh.idea.x).replace(/\n/g, '<br>')}</p>` : ''}
+      <div class="row"><button type="button" class="link" data-act="idea-open">ناقشيها</button><button type="button" class="link" data-act="idea-clear">احذفي الفكرة</button></div></div>`
+      : `<button type="button" class="btn glass idea-btn" data-act="idea-open">${ic('bulb', 20)} اقترحي عليّ فكرة</button>`}
     ${seg('work-kind', [['single', 'صورة تصميم'], ['pair', 'قبل وبعد']], sh.kind)}
     <div class="wslots${sh.kind === 'pair' ? ' pair' : ''}">${sh.kind === 'pair' ? slot('b', 'قبل', 'التصميم القديم') + slot('a', 'بعد', 'بما تعلمتِه') : slot('s', 'صورة التصميم', 'اختاري صورة من جهازك')}</div>
     <p class="err" role="alert">${esc(sh.err || '')}</p>
@@ -868,6 +877,7 @@ function workViewSheet(w) {
   const fig = (id, cap, cls) => `<figure class="ph${cls ? ' ' + cls : ''}"><img data-img="${esc(id || '')}" alt="${cap || 'صورة التصميم'}">${cap ? `<figcaption class="wtag${cls ? ' ' + cls : ''}">${cap}</figcaption>` : ''}</figure>`;
   return `<div class="col center" style="gap:6px;padding:0 30px"><span class="sub">${src ? esc(src.name) : 'بدون كورس'} · ${esc(fShort(w.createdAt))}</span><h2>${w.kind === 'pair' ? 'قبل وبعد' : 'عملك'}</h2></div>
     <div class="wview${w.kind === 'pair' ? ' pair' : ''}">${w.kind === 'pair' ? fig(w.imgs && w.imgs.b, 'قبل') + fig(w.imgs && w.imgs.a, 'بعد', 'after') : fig(w.imgs && w.imgs.s)}</div>
+    ${w.idea && w.idea.t ? `<div class="idea-card"><span class="ik">${ic('bulb', 16)} الفكرة</span><b>${esc(w.idea.t)}</b>${w.idea.x ? `<p>${esc(w.idea.x).replace(/\n/g, '<br>')}</p>` : ''}</div>` : ''}
     <div class="row"><button type="button" class="btn glass grow" data-act="work-delete" data-id="${esc(w.id)}">حذف</button><button type="button" class="btn white grow" data-act="close-sheet">إغلاق</button></div>`;
 }
 async function onWorkFile(input) {
@@ -899,7 +909,7 @@ async function saveWork() {
     pushImage(iid, sh.imgs[k]);
   }
   const now = Date.now();
-  put('works', { id, sourceId: sh.sourceId || '', kind: sh.kind, imgs, createdAt: now, day: dateKey(now) });
+  put('works', { id, sourceId: sh.sourceId || '', kind: sh.kind, imgs, createdAt: now, day: dateKey(now), idea: sh.idea ? { t: String(sh.idea.t || '').slice(0, 80), x: String(sh.idea.x || '').slice(0, 1200) } : null });
   ui.sheet = null;
   ui.studioFilter = 'all';
   go('studio');
@@ -920,6 +930,112 @@ function deleteWork(id) {
   ui.sheet = null;
   render();
   toast('حُذف العمل');
+}
+
+/* ---------- نقاش الأفكار ---------- */
+const aboutMe = () => (S.profile && S.profile.me && S.profile.me.about) || '';
+const IDEA_FIRST = 'اقترح عليّ فكرة تطبيق صغيرة من هذا الكورس.';
+const IDEA_CHIPS = [
+  ['أبسط', 'اجعلها أبسط وأقصر.'],
+  ['أصعب', 'اجعلها أصعب قليلاً لتتحداني.'],
+  ['منتج آخر', 'الفكرة نفسها، لكن لمنتج أو عميل مختلف.'],
+  ['كيف أبدأ؟', 'كيف أبدأ؟ اكتب الخطوات باختصار.'],
+  ['فكرة مختلفة', 'أعطني فكرة مختلفة تماماً.']
+];
+// عنوان الفكرة: السطر الأول إن كان قصيراً
+function ideaParts(text) {
+  const lines = String(text || '').replace(/\*\*/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const raw = lines[0] || '';
+  // سطر يبدأ برقم خطوة أو نقطة ليس عنواناً (مثل ردّ «كيف أبدأ؟»)
+  const listy = /^(\d+\s*[.)\-]|[-•*])\s*/.test(raw);
+  const first = raw.replace(/^[#\s«»"]+|[«»":]+$/g, '').trim();
+  const isTitle = !listy && first && first.length <= 60 && lines.length > 1;
+  return { t: isTitle ? first : '', x: (isTitle ? lines.slice(1) : lines).join('\n') };
+}
+function ideaHtml(text) {
+  const { t, x } = ideaParts(text);
+  const body = esc(x).replace(/\*/g, '')
+    .split('\n').map((l) => l.replace(/^\s*[-•]\s+/, '• ')).join('<br>');
+  return (t ? `<b class="ititle">${esc(t)}</b>` : '') + body;
+}
+function ideaContext(sid) {
+  const s = S.sources[sid];
+  const L = lessonsOf(s);
+  const nx = nextLesson(s);
+  const recent = works().filter((w) => w.idea && w.idea.t).sort((a, b) => a.createdAt - b.createdAt).slice(-6).map((w) => w.idea.t);
+  return {
+    course: s ? s.name : '',
+    done: L ? L.filter((l) => l.d).slice(-5).map((l) => l.t) : [],
+    next: nx ? nx.l.t : '',
+    goal: s && s.goal === 'brand' ? 'brand' : 'clients',
+    about: aboutMe(),
+    recent
+  };
+}
+function openIdea() {
+  const back = ui.sheet;
+  if (!back || back.type !== 'work') return;
+  if (!back.ideaChat || back.ideaChat.sourceId !== back.sourceId) back.ideaChat = { type: 'idea', back, sourceId: back.sourceId, msgs: [], busy: false, err: '' };
+  ui.sheet = back.ideaChat;
+  render();
+  if (!ui.sheet.msgs.length) askIdea(IDEA_FIRST, '', true);
+}
+async function askIdea(text, label, hidden) {
+  const sh = ui.sheet;
+  if (!sh || sh.type !== 'idea' || sh.busy) return;
+  if (text) sh.msgs.push({ role: 'user', content: text, label: label || '', hidden: !!hidden });
+  const lastUser = [...sh.msgs].reverse().find((m) => m.role === 'user');
+  if (!lastUser) return;
+  sh.busy = true; sh.err = '';
+  render();
+  let msg = '';
+  try {
+    if (!READER) throw { msg: 'الوسيط غير مفعّل.' };
+    if (navigator.onLine === false) throw { msg: 'لا يوجد اتصال بالإنترنت' };
+    const ctx = ideaContext(sh.sourceId);
+    sh.msgs.filter((m) => m.role === 'assistant').forEach((m) => { const t = ideaParts(m.content).t; if (t) ctx.recent.push(t); });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 45000);
+    let res, j = {};
+    try {
+      res = await fetch(READER + '/?ai=idea', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ctx, messages: sh.msgs.map((m) => ({ role: m.role, content: m.content })) }), signal: ctl.signal });
+      j = await res.json().catch(() => ({}));
+    } catch (e) { throw { msg: 'تعذّر الوصول إلى الوسيط. تأكدي من الإنترنت وحاولي مرة أخرى.' }; }
+    finally { clearTimeout(timer); }
+    if (!res.ok || !j.text) {
+      const e = j.error || '';
+      throw { msg: e === 'noai' ? 'أضيفي «Workers AI» إلى الوسيط في Cloudflare أولاً (خطوة الإعداد).'
+        : e === 'quota' ? 'انتهت أفكار اليوم المجانية. جرّبي غداً.'
+        : res.status === 400 && !e ? 'الوسيط يحتاج تحديث كوده في Cloudflare حتى يناقش الأفكار.'
+        : 'لم يردّ الذكاء الاصطناعي الآن. حاولي مرة أخرى بعد قليل.' };
+    }
+    sh.msgs.push({ role: 'assistant', content: j.text });
+  } catch (e) {
+    msg = (e && e.msg) || 'حدث خطأ. حاولي مرة أخرى.';
+  }
+  sh.busy = false;
+  sh.err = msg;
+  if (ui.sheet === sh) render();
+}
+function lastIdea(sh) {
+  const as = sh.msgs.filter((m) => m.role === 'assistant');
+  for (let i = as.length - 1; i >= 0; i--) { const p = ideaParts(as[i].content); if (p.t) return p; }
+  if (!as.length) return null;
+  const p = ideaParts(as[as.length - 1].content);
+  return { t: p.x.split(/\s+/).slice(0, 6).join(' '), x: p.x };
+}
+function ideaSheet(sh) {
+  const src = S.sources[sh.sourceId];
+  const bubbles = sh.msgs.filter((m) => !m.hidden).map((m) => m.role === 'assistant'
+    ? `<div class="bub ai">${ideaHtml(m.content)}</div>`
+    : `<div class="bub me">${esc(m.label || m.content)}</div>`).join('');
+  const has = sh.msgs.some((m) => m.role === 'assistant');
+  return `<div class="col center" style="gap:4px;padding:0 30px"><h2>فكرة مع «أثر»</h2><span class="sub">${src ? 'من «' + esc(src.name) + '»' : 'بلا كورس محدد'}</span></div>
+    <div class="chat" aria-live="polite">${bubbles}${sh.busy ? '<div class="bub ai typing"><span class="spin dark" aria-hidden="true"></span> أفكّر…</div>' : ''}</div>
+    ${sh.err ? `<div class="result"><span class="bad">${esc(sh.err)}</span><button type="button" class="btn glass" data-act="idea-retry">حاولي مرة أخرى</button></div>` : ''}
+    ${has ? `<div class="qchips">${IDEA_CHIPS.map(([l], i) => `<button type="button" class="c" data-act="idea-chip" data-i="${i}"${sh.busy ? ' disabled' : ''}>${l}</button>`).join('')}</div>` : ''}
+    <form class="chat-in" id="idea-form" autocomplete="off"><input id="idea-input" placeholder="اكتبي ردّك…" aria-label="ردّك على الفكرة" maxlength="500"${sh.busy ? ' disabled' : ''}><button type="submit" class="send" aria-label="إرسال"${sh.busy ? ' disabled' : ''}>${ic('send', 20, 2.2)}</button></form>
+    <div class="row"><button type="button" class="btn glass grow" data-act="close-sheet">رجوع</button><button type="button" class="btn pink grow2" data-act="idea-accept"${has && !sh.busy ? '' : ' disabled'}>اعتمدي هذه الفكرة</button></div>`;
 }
 
 /* ---------- الإعدادات ---------- */
@@ -953,10 +1069,15 @@ function viewSettings() {
       </ol></details>
       <div class="set-row"><span class="tx"><b>قوائم تشغيل يوتيوب</b><span>تُقرأ فيديوهاتها ومددها عبر الوسيط بمفتاح Google المجاني.</span></span><span class="tag${READER ? '' : ' warn'}">${READER ? 'مفعّلة' : 'غير مفعّلة'}</span></div>
     </section>
+    <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('purple', 'bulb', 42)}<h2>اقتراح الأفكار</h2></div>
+      <label class="set-fld"><b>عن عملي</b><span>سطر يُرسل مع كل نقاش، لتأتي الأفكار قريبة من عملك الحقيقي.</span>
+        <textarea id="about-me" rows="3" maxlength="400" placeholder="مثال: أصمم منشورات لمتاجر المنتجات في الخليج">${esc(aboutMe())}</textarea></label>
+      <button class="btn soft" data-act="save-about">احفظي</button>
+      <div class="set-row"><span class="tx"><b>الذكاء الاصطناعي</b><span>نموذج Gemma من Google يعمل داخل وسيطك في Cloudflare، مجاناً بحدّ يومي. يُرسل له اسم الكورس وعناوين الدروس وهذا السطر فقط.</span></span><span class="tag${READER ? '' : ' warn'}">${READER ? 'مفعّل' : 'غير مفعّل'}</span></div>
+    </section>
     <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('pink', 'moon', 42)}<h2>وضع التركيز</h2></div>
       <div class="set-row"><span class="tx"><b>عند بدء الجلسة</b><span>فعّليه من مركز التحكم في الآيباد أو الآيفون. إن كان خيار «المشاركة بين الأجهزة» مفعّلاً في إعدادات التركيز، يُسكت هاتفك معه.</span></span></div>
       <div class="set-row"><span class="tx"><b>العملاء المسموح لهم</b><span>تحددينهم مرة واحدة من إعدادات وضع التركيز في جهازك.</span></span></div>
-      <div class="set-row"><span class="tx"><b>التفعيل التلقائي على الآيباد</b><span>يأتي مع الإصدار الرابع.</span></span><span class="tag warn">لاحقاً</span></div>
     </section>
     <section class="card set-card"><div class="row" style="align-items:center;gap:12px">${gi('orange', 'bell', 42)}<h2>الرسائل</h2></div>
       <div class="set-row"><span class="tx"><b>الملخص الأسبوعي</b><span>يظهر في صفحة اليوم يومي السبت والأحد، بلا إشعارات.</span></span><span class="tag">مفعّل</span></div>
@@ -1457,12 +1578,20 @@ function render() {
   const keepScroll = same ? oldSheet.scrollTop : 0;
   const oldBox = document.querySelector('.lessons-box');
   const keepBox = same && oldBox ? oldBox.scrollTop : null;
+  const oldIn = document.getElementById('idea-input');
+  const keepIn = same && oldIn ? oldIn.value : '';
   const views = { today: viewToday, sources: viewSources, studio: viewStudio, progress: viewProgress, settings: viewSettings, login: viewLogin, session: viewSession, end: viewEnd, done: viewDone };
   let html = (views[ui.view] || viewToday)();
   if (ui.sheet) html += viewSheet();
   $app.innerHTML = html;
   lastSheetKey = sheetKey(ui.sheet);
   if (keepScroll) { const sh = document.querySelector('.sheet'); if (sh) sh.scrollTop = keepScroll; }
+  const chat = document.querySelector('.chat');
+  if (chat) {
+    chat.scrollTop = chat.scrollHeight;
+    const inp = document.getElementById('idea-input');
+    if (inp && keepIn) inp.value = keepIn;
+  }
   const box = document.querySelector('.lessons-box');
   if (box) {
     if (keepBox !== null) box.scrollTop = keepBox;
@@ -1474,7 +1603,8 @@ function render() {
   hydrateImages();
 }
 function safeRender() {
-  const typing = ui.view === 'login' || (ui.sheet && ['form', 'lessons', 'work'].includes(ui.sheet.type));
+  const ae = document.activeElement;
+  const typing = ui.view === 'login' || (ui.sheet && ['form', 'lessons', 'work', 'idea'].includes(ui.sheet.type)) || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
   if (ui.view === 'session' || typing) { needsRender = true; return; }
   render();
 }
@@ -1493,8 +1623,8 @@ const actions = {
   add: (el) => { ui.sheet = { type: 'form', id: null, kind: el.dataset.kind || (ui.view === 'sources' && ui.tab === 'videos' ? 'video' : 'course') }; render(); },
   details: (el) => { ui.sheet = { type: 'details', id: el.dataset.id }; render(); },
   edit: (el) => { ui.sheet = { type: 'form', id: el.dataset.id }; render(); },
-  'close-sheet': () => { ui.sheet = null; render(); },
-  overlay: (el, e) => { if (e.target === el) { ui.sheet = null; render(); } },
+  'close-sheet': () => { ui.sheet = ui.sheet && ui.sheet.type === 'idea' ? ui.sheet.back : null; render(); },
+  overlay: (el, e) => { if (e.target === el) { ui.sheet = ui.sheet && ui.sheet.type === 'idea' ? ui.sheet.back : null; render(); } },
   start: () => {
     const a = active(); if (!a) return;
     const m = readMinutes(); if (!m) return;
@@ -1569,6 +1699,12 @@ const actions = {
   'read-video': () => doReadVideo(),
   'save-grab': () => saveGrab(),
   'work-add': () => { ui.sheet = newWorkSheet(); render(); },
+  'idea-open': () => openIdea(),
+  'idea-chip': (el) => { const c = IDEA_CHIPS[Number(el.dataset.i)]; if (c) askIdea(c[1], c[0]); },
+  'idea-retry': () => askIdea(null),
+  'idea-accept': () => { const sh = ui.sheet; if (!sh || sh.type !== 'idea') return; const p = lastIdea(sh); if (!p) return; sh.back.idea = p; ui.sheet = sh.back; render(); toast('اعتُمدت الفكرة'); },
+  'idea-clear': () => { if (ui.sheet && ui.sheet.type === 'work') { ui.sheet.idea = null; render(); } },
+  'save-about': () => { const t = document.getElementById('about-me'); put('profile', { id: 'me', about: String(t ? t.value : '').replace(/\s+/g, ' ').trim().slice(0, 400) }); if (t) t.blur(); toast('حُفظ'); },
   'work-save': () => saveWork(),
   'work-view': (el) => { ui.sheet = { type: 'workview', id: el.dataset.id }; render(); },
   'work-delete': (el) => deleteWork(el.dataset.id),
@@ -1608,7 +1744,7 @@ const actions = {
   export: async () => {
     const images = {};
     for (const w of works()) for (const iid of Object.values(w.imgs || {})) { const d = await getImage(iid); if (d) images[iid] = d; }
-    const data = JSON.stringify({ app: 'athar', version: VERSION, exportedAt: new Date().toISOString(), data: { sources: S.sources, sessions: S.sessions, works: S.works, images } }, null, 1);
+    const data = JSON.stringify({ app: 'athar', version: VERSION, exportedAt: new Date().toISOString(), data: { sources: S.sources, sessions: S.sessions, works: S.works, profile: S.profile, images } }, null, 1);
     const blob = new Blob([data], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'athar-backup-' + dateKey(Date.now()) + '.json';
@@ -1673,6 +1809,7 @@ document.addEventListener('submit', (e) => {
   const f = e.target;
   if (f.id === 'src-form') saveSourceForm(f);
   if (f.id === 'login-form') doLogin(f, (e.submitter && e.submitter.dataset.mode) || f.dataset.mode || 'in');
+  if (f.id === 'idea-form') { const i = f.querySelector('#idea-input'); const v = i ? i.value.trim() : ''; if (v) { i.value = ''; askIdea(v); } }
 });
 
 function saveSourceForm(f) {
@@ -1720,8 +1857,9 @@ async function importFile(file) {
     if (!d || typeof d.sources !== 'object' || typeof d.sessions !== 'object') throw new Error('bad');
     if (!confirm('دمج هذه النسخة مع بياناتك الحالية؟ لن يُحذف شيء.')) return;
     let n = 0;
-    ['sources', 'sessions', 'works'].forEach((col) => Object.values(d[col] || {}).forEach((o) => {
+    ['sources', 'sessions', 'works', 'profile'].forEach((col) => Object.values(d[col] || {}).forEach((o) => {
       if (!o || typeof o.id !== 'string') return;
+      if (!S[col]) S[col] = {};
       const cur = S[col][o.id];
       if (!cur || (o.updatedAt || 0) > (cur.updatedAt || 0)) { S[col][o.id] = o; n++; if (sync && syncUser) sync.push([[col, o]]); }
     }));
@@ -1793,7 +1931,7 @@ async function initSync() {
       onStatus() {},
       unpushed() {
         const out = [];
-        ['sources', 'sessions', 'works'].forEach((col) => Object.values(S[col] || {}).forEach((o) => { if ((o.updatedAt || 0) > (pushed[col + '/' + o.id] || 0)) out.push([col, o]); }));
+        ['sources', 'sessions', 'works', 'profile'].forEach((col) => Object.values(S[col] || {}).forEach((o) => { if ((o.updatedAt || 0) > (pushed[col + '/' + o.id] || 0)) out.push([col, o]); }));
         return out;
       },
       afterLogin() { pushPendingImages().catch(() => {}); },
