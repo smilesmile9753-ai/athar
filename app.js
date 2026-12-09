@@ -1,7 +1,7 @@
 // «أثر» — الإصدار 2.2.0
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1', pushedImg: 'athar.pushedimg.v1' };
 const DAY = 86400000;
@@ -372,7 +372,7 @@ function viewToday() {
   const last = lastSessionAt();
   const gap = last ? Math.round((dayStart(now) - dayStart(last)) / DAY) : 0;
   if (a && last && gap >= 14 && !((S.meta.lbAt || 0) > last)) return viewLongBreak(a);
-  if (a && last && gap >= 2) return viewReturn(a);
+  if (a && last && gap >= 2 && !((S.meta.retAt || 0) > last)) return viewReturn(a);
 
   let hero;
   if (a) {
@@ -452,6 +452,7 @@ function viewReturn(a) {
     ${courseCard(a, 'أين توقفتِ')}
     <section class="card lrow">${gi('orange', 'rewind', 40)}<p style="font-size:13px;line-height:1.7;color:#4A3F52">قبل أن تبدئي، ارجعي في الدرس دقيقتين أو ثلاثاً لتتذكري أين كنتِ.</p></section>
     <section class="panel"><span class="bump" aria-hidden="true"></span>${obj('pink', 'back', 72, 'top:-30px;left:50%;margin-left:-36px', -10)}
+      <button type="button" class="close" data-act="ret-dismiss" aria-label="إغلاق جلسة العودة">${ic('x', 18, 2.4)}</button>
       <div class="col center" style="gap:4px"><label for="mins" style="font-size:20px;font-weight:800">جلسة عودة قصيرة</label><span class="sub">المدة مقترحة، ويمكنك تغييرها.</span></div>
       <div class="glass-input" style="justify-content:center;height:56px"><input id="mins" inputmode="numeric" autocomplete="off" value="${ar(10)}" style="width:60px;font-size:24px"><span>دقيقة</span></div>
       <div class="row"><button class="btn glass grow" data-act="go" data-view="sources">كورس آخر</button><button class="btn pink grow2" data-act="start">ابدئي جلسة العودة</button></div>
@@ -986,16 +987,16 @@ async function askIdea(text, label, hidden) {
   if (text) sh.msgs.push({ role: 'user', content: text, label: label || '', hidden: !!hidden });
   const lastUser = [...sh.msgs].reverse().find((m) => m.role === 'user');
   if (!lastUser) return;
-  sh.busy = true; sh.err = '';
+  sh.busy = true; sh.err = ''; sh.code = '';
   render();
-  let msg = '';
+  let msg = '', code = '';
   try {
     if (!READER) throw { msg: 'الوسيط غير مفعّل.' };
     if (navigator.onLine === false) throw { msg: 'لا يوجد اتصال بالإنترنت' };
     const ctx = ideaContext(sh.sourceId);
     sh.msgs.filter((m) => m.role === 'assistant').forEach((m) => { const t = ideaParts(m.content).t; if (t) ctx.recent.push(t); });
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 45000);
+    const timer = setTimeout(() => ctl.abort(), 60000);
     let res, j = {};
     try {
       res = await fetch(READER + '/?ai=idea', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ctx, messages: sh.msgs.map((m) => ({ role: m.role, content: m.content })) }), signal: ctl.signal });
@@ -1004,7 +1005,7 @@ async function askIdea(text, label, hidden) {
     finally { clearTimeout(timer); }
     if (!res.ok || !j.text) {
       const e = j.error || '';
-      throw { msg: e === 'noai' ? 'أضيفي «Workers AI» إلى الوسيط في Cloudflare أولاً (خطوة الإعداد).'
+      throw { code: [res.status, e, j.detail].filter(Boolean).join(' · ').slice(0, 300), msg: e === 'noai' ? 'أضيفي «Workers AI» إلى الوسيط في Cloudflare أولاً (خطوة الإعداد).'
         : e === 'quota' ? 'انتهت أفكار اليوم المجانية. جرّبي غداً.'
         : res.status === 400 && !e ? 'الوسيط يحتاج تحديث كوده في Cloudflare حتى يناقش الأفكار.'
         : 'لم يردّ الذكاء الاصطناعي الآن. حاولي مرة أخرى بعد قليل.' };
@@ -1012,9 +1013,11 @@ async function askIdea(text, label, hidden) {
     sh.msgs.push({ role: 'assistant', content: j.text });
   } catch (e) {
     msg = (e && e.msg) || 'حدث خطأ. حاولي مرة أخرى.';
+    code = (e && e.code) || '';
   }
   sh.busy = false;
   sh.err = msg;
+  sh.code = code;
   if (ui.sheet === sh) render();
 }
 function lastIdea(sh) {
@@ -1032,7 +1035,7 @@ function ideaSheet(sh) {
   const has = sh.msgs.some((m) => m.role === 'assistant');
   return `<div class="col center" style="gap:4px;padding:0 30px"><h2>فكرة مع «أثر»</h2><span class="sub">${src ? 'من «' + esc(src.name) + '»' : 'بلا كورس محدد'}</span></div>
     <div class="chat" aria-live="polite">${bubbles}${sh.busy ? '<div class="bub ai typing"><span class="spin dark" aria-hidden="true"></span> أفكّر…</div>' : ''}</div>
-    ${sh.err ? `<div class="result"><span class="bad">${esc(sh.err)}</span><button type="button" class="btn glass" data-act="idea-retry">حاولي مرة أخرى</button></div>` : ''}
+    ${sh.err ? `<div class="result"><span class="bad">${esc(sh.err)}</span>${sh.code ? `<span class="err-code" dir="ltr">${esc(sh.code)}</span>` : ''}<button type="button" class="btn glass" data-act="idea-retry">حاولي مرة أخرى</button></div>` : ''}
     ${has ? `<div class="qchips">${IDEA_CHIPS.map(([l], i) => `<button type="button" class="c" data-act="idea-chip" data-i="${i}"${sh.busy ? ' disabled' : ''}>${l}</button>`).join('')}</div>` : ''}
     <form class="chat-in" id="idea-form" autocomplete="off"><input id="idea-input" placeholder="اكتبي ردّك…" aria-label="ردّك على الفكرة" maxlength="500"${sh.busy ? ' disabled' : ''}><button type="submit" class="send" aria-label="إرسال"${sh.busy ? ' disabled' : ''}>${ic('send', 20, 2.2)}</button></form>
     <div class="row"><button type="button" class="btn glass grow" data-act="close-sheet">رجوع</button><button type="button" class="btn pink grow2" data-act="idea-accept"${has && !sh.busy ? '' : ' disabled'}>اعتمدي هذه الفكرة</button></div>`;
@@ -1656,6 +1659,7 @@ const actions = {
   'not-done': () => { run = null; saveRun(); go('today'); },
   'dismiss-week': () => { S.meta.weekSeen = weekStart(Date.now()); persist(); render(); },
   'lb-continue': () => { S.meta.lbAt = Date.now(); persist(); render(); },
+  'ret-dismiss': () => { S.meta.retAt = Date.now(); persist(); render(); },
   'lb-leave': (el) => { S.meta.lbAt = Date.now(); persist(); archive(el.dataset.id, true); go('sources', { tab: 'waiting' }); },
   activate: (el) => {
     const s = S.sources[el.dataset.id]; if (!s) return;

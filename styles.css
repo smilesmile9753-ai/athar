@@ -581,3 +581,7 @@ button.tile { border: none; font: inherit; color: inherit; text-align: right; cu
 .set-fld textarea { margin-top: 6px; width: 100%; border: 1px solid #E2D5EA; border-radius: 14px; padding: 10px 12px; font: inherit; font-size: 14px; line-height: 1.7; color: var(--ink); background: #FBF9FC; resize: vertical; outline: none; }
 .set-fld textarea:focus { border-color: var(--purple); }
 @media (min-width: 700px) { .bub { font-size: 15px; } .chat { max-height: min(50vh, 520px); } }
+
+/* 2.2.1: إغلاق جلسة العودة + رمز الخطأ */
+.panel .close { position: absolute; top: 16px; left: 16px; width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255, 255, 255, 0.16); color: #fff; display: flex; align-items: center; justify-content: center; z-index: 2; }
+.err-code { font-size: 11px; line-height: 1.5; color: rgba(255, 255, 255, 0.6); font-family: ui-monospace, Menlo, monospace; word-break: break-word; text-align: left; }
