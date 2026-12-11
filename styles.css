@@ -585,3 +585,31 @@ button.tile { border: none; font: inherit; color: inherit; text-align: right; cu
 /* 2.2.1: إغلاق جلسة العودة + رمز الخطأ */
 .panel .close { position: absolute; top: 16px; left: 16px; width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255, 255, 255, 0.16); color: #fff; display: flex; align-items: center; justify-content: center; z-index: 2; }
 .err-code { font-size: 11px; line-height: 1.5; color: rgba(255, 255, 255, 0.6); font-family: ui-monospace, Menlo, monospace; word-break: break-word; text-align: left; }
+
+/* 2.3.0: الفيديو داخل الجلسة */
+.session.has-player { gap: 14px; }
+.ses-part { width: 100%; max-width: 680px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#ses-b { flex: 1; }
+.yt-slot { position: relative; width: 100%; max-width: 680px; aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; background: #1B1023; box-shadow: 0 14px 30px rgba(30, 8, 45, 0.45); flex: none; }
+#yt-frame, #yt-frame > * { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#yt-ov { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; background: rgba(27, 16, 35, 0.88); }
+#yt-ov:empty { display: none; }
+#yt-ov b { font-size: 18px; font-weight: 800; line-height: 1.5; }
+#yt-ov span { font-size: 13px; color: #EADCF3; line-height: 1.6; }
+#yt-ov .btn { height: 42px; padding: 0 18px; font-size: 14px; }
+.tbar { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 20px; padding: 8px; padding-inline-start: 16px; }
+.tbar .tl { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.tbar .tl b { font-size: 26px; font-weight: 800; letter-spacing: 0.5px; }
+.tbar .tl > span { font-size: 13px; color: #EADCF3; }
+.tbar .paused-tag { min-height: 0; }
+.tbar .round-btn { width: 46px; height: 46px; flex: none; }
+.yt-row { width: 100%; display: flex; gap: 10px; }
+.yt-row .btn { flex: 1; height: 52px; font-size: 15px; }
+.yt-done { display: flex; align-items: center; gap: 6px; background: #F4C0D1; color: #72243E; border-radius: 14px; padding: 8px 14px; font-size: 14px; font-weight: 800; }
+.ses-end { margin-top: auto; width: 100%; height: 52px; }
+.yt-note { font-size: 12px; color: #FCE3EC; text-align: center; line-height: 1.6; max-width: 320px; }
+@media (min-width: 700px) {
+  .tbar .tl b { font-size: 32px; }
+  .yt-row .btn, .ses-end { height: 58px; font-size: 16px; }
+  .ses-end { max-width: 420px; }
+}

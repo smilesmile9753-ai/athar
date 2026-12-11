@@ -1,7 +1,7 @@
 // «أثر» — الإصدار 2.2.0
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '2.2.1';
+const VERSION = '2.3.0';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1', pushedImg: 'athar.pushedimg.v1' };
 const DAY = 86400000;
@@ -478,8 +478,286 @@ function elapsed(r, now = Date.now()) {
   const paused = r.pausedMs + (r.pausedAt ? end - r.pausedAt : 0);
   return Math.max(0, (end - r.startedAt - paused) / 1000);
 }
+/* ---------- مشغّل يوتيوب داخل «أثر» ---------- */
+// كيف يعمل هذا المصدر داخل التطبيق: دروس لها فيديوهات، أو فيديو مفرد، أو قائمة تحتاج روابط فيديوهاتها أولاً
+function ytPlan(s) {
+  if (!s || !s.id) return null;
+  const ref = youtubeRef(s.url || '', s.kind === 'video' ? 'video' : undefined);
+  const L = lessonsOf(s);
+  if (L && L.length) {
+    if (L.some((l) => l.v)) return { mode: 'lessons', list: ref && ref.kind === 'playlist' ? ref.id : '' };
+    if (ref && ref.kind === 'playlist') return { mode: 'needIds', list: ref.id };
+    return null;
+  }
+  if (ref && ref.kind === 'video') return { mode: 'single', vid: ref.id };
+  return null;
+}
+// أين نبدأ: من الثانية المحفوظة إن كانت لدرس لم يكتمل، وإلا من أول درس لم يكتمل
+function ytPick(s, plan) {
+  if (plan.mode === 'single') return { i: -1, v: plan.vid, at: s.pos && s.pos.v === plan.vid ? s.pos.at || 0 : 0 };
+  const L = lessonsOf(s);
+  if (s.pos && s.pos.v) { const i = L.findIndex((l) => l.v === s.pos.v && !l.d); if (i >= 0) return { i, v: L[i].v, at: s.pos.at || 0 }; }
+  const nx = nextLesson(s);
+  return nx ? { i: nx.i, v: nx.l.v || '', at: 0 } : { i: -1, v: '', at: 0, all: true };
+}
+function ytWatchUrl(v, list) { return 'https://www.youtube.com/watch?v=' + encodeURIComponent(v) + (list ? '&list=' + encodeURIComponent(list) : ''); }
+
+function viewPlayerSession(s, plan, prep) {
+  if (plan.mode !== 'needIds' && !run.yt) { run.yt = ytPick(s, plan); run.player = true; saveRun(); }
+  return `<div class="session has-player">
+    <div class="ses-part" id="ses-a">${sesTop(s)}</div>
+    <div class="yt-slot" id="yt-slot"><div id="yt-frame"></div><div id="yt-ov" role="status">${ytOverlay(s, plan)}</div></div>
+    <div class="ses-part" id="ses-b">${sesBottom(s, plan)}</div>
+  </div>`;
+}
+function sesTop(s) {
+  const L = lessonsOf(s);
+  const y = run.yt;
+  const msg = run.doneMsg && Date.now() < run.doneMsg.until ? `<div class="yt-done">${ic('check', 16, 2.6)} أنهيتِ الدرس ${ar(run.doneMsg.n)}</div>` : '';
+  let chip = '';
+  if (L && y && y.i >= 0 && L[y.i]) chip = `<div class="lesson-chip"><span>الدرس ${ar(y.i + 1)}</span><b>${esc(lessonName(L[y.i], y.i))}</b><span>${lessonClock(L[y.i].s)}</span></div>`;
+  else if (L && y && y.all) chip = `<div class="lesson-chip"><b>أنهيتِ كل دروس هذا الكورس</b></div>`;
+  return `<div class="col center" style="gap:6px"><div class="focus">${ic('moon', 18)}فعّلي وضع التركيز ليُسكت هاتفك</div></div>
+    <h1>${esc(s.name)}</h1>${msg}${chip}`;
+}
+function ytOverlay(s, plan) {
+  const y = run.yt;
+  if (plan.mode === 'needIds' || !y) return `<span class="spin" aria-hidden="true"></span><span>أجهّز الفيديو…</span>`;
+  if (run.timeUp) return `<b>انتهى وقتك</b><span>${y.v ? 'الفيديو متوقف عند ' + lessonClock(y.at) : 'أكملي أو أنهي الجلسة'}</span>`;
+  if (y.all) return `${ic('check', 30, 2.6)}<b>أنهيتِ كل الدروس</b><span>أحسنتِ. يمكنك إنهاء الجلسة.</span>`;
+  const url = safeUrl(s.url);
+  if (!y.v) return `<b>هذا الدرس بلا فيديو هنا</b>${url ? `<a class="btn white" href="${esc(url)}" target="_blank" rel="noopener">افتحيه في يوتيوب ${ic('ext', 16)}</a>` : ''}`;
+  if (ui.ytErr) {
+    const why = ui.ytErr === 'blocked' ? 'صاحب هذا الفيديو لا يسمح بتشغيله خارج يوتيوب.'
+      : ui.ytErr === 'gone' ? 'هذا الفيديو حُذف أو أصبح خاصاً.'
+      : ui.ytErr === 'load' ? 'تعذّر تحميل المشغّل. تأكدي من الإنترنت.'
+      : 'تعذّر تشغيل الفيديو هنا.';
+    return `<b>${why}</b><a class="btn white" href="${esc(ytWatchUrl(y.v, plan.list))}" target="_blank" rel="noopener">افتحيه في يوتيوب ${ic('ext', 16)}</a>`;
+  }
+  return '';
+}
+function sesBottom(s, plan) {
+  if (run.timeUp) return `<div class="yt-row"><button class="btn white" data-act="yt-extend"><span dir="ltr">+10</span> دقائق</button><button class="btn pink" data-act="yt-finish">أنهي الجلسة</button></div>`;
+  const y = run.yt;
+  const lessonBtns = plan.mode === 'lessons' && y && y.i >= 0
+    ? `<div class="yt-row"><button class="btn pink" data-act="yt-done">${ic('check', 18, 2.6)} أنهيت الدرس</button><button class="btn glass" data-act="yt-next">التالي</button></div>` : '';
+  return `<div class="tbar"><span class="tl"><b id="t-left" aria-live="off">--:--</b><span>متبقية</span><span class="paused-tag" id="t-paused"></span></span>
+      <button class="round-btn" id="pause-btn" data-act="pause" aria-label="${run.pausedAt ? 'استئناف' : 'إيقاف مؤقت'}">${ic(run.pausedAt ? 'play' : 'pause', 20)}</button></div>
+    ${lessonBtns}
+    <button class="btn glass ses-end" data-act="end-early">إنهاء الجلسة</button>`;
+}
+
+// إعادة رسم الأجزاء حول الفيديو فقط، حتى لا يُعاد تحميله
+function ytPatchRender() {
+  if (ui.view !== 'session' || ui.sheet || !run || run.state !== 'running') return false;
+  if (!yt || !document.querySelector('.session.has-player #yt-frame iframe') || document.querySelector('.sheet')) return false;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = viewSession();
+  if (!tpl.content.querySelector('.session.has-player')) return false;
+  ['ses-a', 'ses-b', 'yt-ov'].forEach((id) => { const n = tpl.content.getElementById(id), o = document.getElementById(id); if (n && o && o.innerHTML !== n.innerHTML) o.innerHTML = n.innerHTML; });
+  tick();
+  ytAfterRender();
+  return true;
+}
+function ytRedraw() { if (ui.view === 'session') render(); }
+
+let yt = null;
+let ytApi = null;
+function ytLoadApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if (ytApi) return ytApi;
+  ytApi = new Promise((resolve, reject) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (typeof prev === 'function') { try { prev(); } catch (e) { /* */ } } resolve(window.YT); };
+    const sc = document.createElement('script');
+    sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true;
+    sc.onerror = () => { ytApi = null; reject(new Error('api')); };
+    document.head.appendChild(sc);
+    setTimeout(() => { if (!(window.YT && window.YT.Player)) { ytApi = null; reject(new Error('timeout')); } }, 15000);
+  });
+  return ytApi;
+}
+function ytAfterRender() {
+  if (ui.view !== 'session' || !run || run.state !== 'running') { ytDestroy(); return; }
+  const s = S.sources[run.sourceId];
+  const plan = ytPlan(s);
+  const box = document.getElementById('yt-frame');
+  if (!plan || !box) { ytDestroy(); return; }
+  if (plan.mode === 'needIds') { if (!ui.ytPrep || ui.ytPrep.sid !== s.id) ytFetchIds(s.id, plan.list); return; }
+  const y = run.yt;
+  if (!y || !y.v || y.all) { ytDestroy(); return; }
+  if (yt && yt.box === box && box.querySelector('iframe')) { if (yt.v !== y.v) ytCue(y.v, y.at); return; }
+  ytDestroy();
+  ytCreate(box, y.v, y.at);
+}
+function ytCreate(box, v, at) {
+  const me = { box, v, ready: false, player: null, state: -1, dead: false, resume: false };
+  yt = me;
+  box.innerHTML = '<div></div>';
+  ytLoadApi().then((YT) => {
+    if (yt !== me || me.dead) return;
+    me.player = new YT.Player(box.firstChild, {
+      host: 'https://www.youtube-nocookie.com', videoId: v, width: '100%', height: '100%',
+      playerVars: { playsinline: 1, rel: 0, cc_load_policy: 1, cc_lang_pref: 'ar', hl: 'ar', iv_load_policy: 3, start: Math.max(0, Math.floor(at || 0) - 2), origin: location.origin },
+      events: {
+        onReady: () => { me.ready = true; },
+        onStateChange: (e) => ytState(me, e.data),
+        onError: (e) => { if (yt !== me) return; ui.ytErr = ({ 100: 'gone', 101: 'blocked', 150: 'blocked', 153: 'blocked' })[e.data] || 'other'; ytRedraw(); }
+      }
+    });
+  }).catch(() => { if (yt === me) { ui.ytErr = 'load'; ytRedraw(); } });
+}
+function ytCue(v, at) {
+  if (!yt || !yt.player || !yt.ready) { const box = yt && yt.box; ytDestroy(); if (box) ytCreate(box, v, at); return; }
+  ui.ytErr = '';
+  yt.v = v;
+  try { yt.player.cueVideoById({ videoId: v, startSeconds: Math.max(0, Math.floor(at || 0)) }); } catch (e) { /* */ }
+}
+function ytDestroy() {
+  if (!yt) return;
+  const me = yt; yt = null; me.dead = true;
+  try { if (me.player && me.player.destroy) me.player.destroy(); } catch (e) { /* */ }
+}
+function ytNow() {
+  try { return yt && yt.ready && yt.player && yt.player.getCurrentTime ? yt.player.getCurrentTime() : null; } catch (e) { return null; }
+}
+// يحفظ الثانية الحالية في الجلسة، وفي المصدر (يتزامن بين الأجهزة) عند الطلب
+function ytSavePos(toSource) {
+  if (!run || !run.yt) return;
+  const t = ytNow();
+  if (t != null && yt && yt.v === run.yt.v && !run.yt.all) run.yt.at = Math.floor(t);
+  saveRun();
+  if (!toSource) return;
+  const s = S.sources[run.sourceId];
+  if (!s || run.yt.all) return;
+  const pos = { v: run.yt.v || '', at: run.yt.at || 0 };
+  if (!s.pos || s.pos.v !== pos.v || Math.abs((s.pos.at || 0) - pos.at) >= 3) put('sources', { ...s, pos });
+}
+function ytTick() {
+  if (!run || !run.player || !yt || yt.state !== 1) return;
+  const now = Date.now();
+  if (!ytTick.local || now - ytTick.local > 10000) { ytTick.local = now; ytSavePos(false); }
+  if (!ytTick.sync || now - ytTick.sync > 60000) { ytTick.sync = now; ytSavePos(true); }
+}
+function ytState(me, st) {
+  if (yt !== me) return;
+  me.state = st;
+  if (st === 1) {
+    me.resume = false;
+    // تشغيل الفيديو يُكمل الوقت إن كان متوقفاً
+    if (run && run.pausedAt && !run.timeUp) { run.pausedMs += Date.now() - run.pausedAt; run.pausedAt = null; saveRun(); ytRedraw(); }
+  } else if (st === 2) ytSavePos(true);
+  else if (st === 0) ytEnded();
+}
+function ytFollowPause() {
+  if (!yt || !yt.player || !yt.ready) return;
+  try {
+    if (run.pausedAt) { if (yt.state === 1) { yt.resume = true; yt.player.pauseVideo(); } }
+    else if (yt.resume) { yt.resume = false; yt.player.playVideo(); }
+  } catch (e) { /* */ }
+}
+function ytEnded() {
+  if (!run || !run.yt) return;
+  const s = S.sources[run.sourceId];
+  const L = lessonsOf(s);
+  if (!L || run.yt.i < 0) { run.yt.at = 0; ytSavePos(true); toast('انتهى الفيديو'); return; }
+  ytMarkDone();
+}
+function ytMarkDone() {
+  if (!run || !run.yt || run.yt.i < 0) return;
+  const s = S.sources[run.sourceId];
+  const i = run.yt.i;
+  const L = lessonsOf(s);
+  if (!L || !L[i]) return;
+  if (!L[i].d) updateLessons(s.id, (ls) => { ls[i].d = true; });
+  run.doneMsg = { n: i + 1, until: Date.now() + 8000 };
+  clearTimeout(ytMarkDone.t);
+  ytMarkDone.t = setTimeout(() => { if (run && run.doneMsg && Date.now() >= run.doneMsg.until) { run.doneMsg = null; saveRun(); ytRedraw(); } }, 8200);
+  ytGoTo(i, false);
+}
+function ytSkip() {
+  if (!run || !run.yt || run.yt.i < 0) return;
+  ytGoTo(run.yt.i, true);
+}
+// ينقل المشغّل للدرس التالي غير المكتمل، جاهزاً دون تشغيل
+function ytGoTo(i, skip) {
+  const L = lessonsOf(S.sources[run.sourceId]) || [];
+  let j = L.findIndex((l, k) => k > i && !l.d);
+  if (j < 0) j = L.findIndex((l, k) => !l.d && (!skip || k !== i));
+  if (j < 0 && skip) { toast('لا يوجد درس بعده'); return; }
+  ytSavePos(false);
+  run.yt = j < 0 ? { i: -1, v: '', at: 0, all: true } : { i: j, v: L[j].v || '', at: 0 };
+  ui.ytErr = '';
+  saveRun();
+  const s = S.sources[run.sourceId];
+  if (s && !run.yt.all) put('sources', { ...s, pos: { v: run.yt.v, at: 0 } });
+  ytRedraw();
+}
+function ytTimeUp() {
+  if (!run || run.timeUp) return;
+  ytSavePos(true);
+  run.timeUp = true;
+  if (!run.pausedAt) run.pausedAt = Date.now();
+  try { if (yt && yt.player && yt.ready) yt.player.pauseVideo(); } catch (e) { /* */ }
+  saveRun();
+  ytRedraw();
+}
+function ytExtend() {
+  if (!run) return;
+  const now = Date.now();
+  if (run.pausedAt) { run.pausedMs += now - run.pausedAt; run.pausedAt = null; }
+  run.timeUp = false;
+  run.planned = Math.ceil(elapsed(run)) + 600;
+  saveRun();
+  try { if (yt && yt.player && yt.ready) yt.player.playVideo(); } catch (e) { /* */ }
+  ytRedraw();
+}
+// القوائم المحفوظة قبل هذا الإصدار: نجلب رقم كل فيديو مرة واحدة
+function ytAttachIds(L, items) {
+  const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const pool = new Map();
+  items.forEach((x) => { if (!x || !x.v) return; const k = norm(x.t); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(x); });
+  const byIndex = L.length === items.length;
+  return L.map((l, i) => {
+    if (l.v) return { ...l };
+    const arr = pool.get(norm(l.t));
+    const hit = (arr && arr.shift()) || (byIndex ? items[i] : null);
+    return hit && hit.v ? { ...l, v: hit.v } : { ...l };
+  });
+}
+async function ytFetchIds(sid, list) {
+  ui.ytPrep = { sid, state: 'loading' };
+  let why = '';
+  try {
+    if (!READER) throw new Error('noreader');
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 30000);
+    let res, j = {};
+    try {
+      res = await fetch(READER + '/?yt=playlist&id=' + encodeURIComponent(list), { signal: ctl.signal, cache: 'no-store' });
+      j = await res.json().catch(() => ({}));
+    } finally { clearTimeout(timer); }
+    if (!res.ok || !Array.isArray(j.items)) throw new Error(j.error || 'http');
+    if (!j.items.some((x) => x && x.v)) throw new Error('oldworker');
+    const fresh = S.sources[sid];
+    const L = lessonsOf(fresh);
+    if (!L) throw new Error('nolessons');
+    const lessons = ytAttachIds(L, j.items);
+    if (!lessons.some((l) => l.v)) throw new Error('nomatch');
+    put('sources', { ...fresh, lessons });
+    ui.ytPrep = { sid, state: 'ok' };
+  } catch (e) {
+    why = String((e && e.message) || e);
+    ui.ytPrep = { sid, state: 'fail', why };
+  }
+  ytRedraw();
+}
+
 function viewSession() {
   const s = S.sources[run.sourceId] || { name: 'جلسة تعلّم' };
+  const plan = ytPlan(s);
+  const prep = ui.ytPrep && ui.ytPrep.sid === s.id ? ui.ytPrep : null;
+  if (plan && !(prep && prep.state === 'fail')) return viewPlayerSession(s, plan, prep);
   const url = safeUrl(s.url);
   const host = hostName(s.url);
   const where = s.kind === 'course' ? (host ? ' في ' + host : '') : ' في يوتيوب';
@@ -496,6 +774,7 @@ function viewSession() {
       ${obj('pink', 'hourglass', 60, 'top:0;left:-4px')}
     </div>
     ${url ? `<a class="btn white" href="${esc(url)}" target="_blank" rel="noopener" style="padding:0 22px;font-size:15px">افتحي ${s.kind === 'video' ? 'الفيديو' : 'الكورس'}${esc(where)} ${ic('ext', 18)}</a>` : ''}
+    ${prep && prep.state === 'fail' ? `<p class="yt-note">${prep.why === 'oldworker' ? 'ليعمل الفيديو داخل «أثر»: حدّثي كود الوسيط في Cloudflare.' : 'تعذّر تجهيز الفيديو داخل «أثر» الآن، فافتحيه من الزر.'}</p>` : ''}
     <div class="controls">
       <button class="round-btn" id="pause-btn" data-act="pause" aria-label="${run.pausedAt ? 'استئناف' : 'إيقاف مؤقت'}">${ic(run.pausedAt ? 'play' : 'pause', 22)}</button>
       <button class="btn glass" data-act="end-early" style="height:56px;padding:0 28px">إنهاء الجلسة</button>
@@ -506,7 +785,8 @@ function tick() {
   if (ui.view !== 'session' || !run || run.state !== 'running') return;
   const el = elapsed(run);
   const left = run.planned - el;
-  if (left <= 0) { finishRun('time'); return; }
+  if (left <= 0) { if (run.player && document.querySelector('.session.has-player')) ytTimeUp(); else finishRun('time'); return; }
+  ytTick();
   const t = document.getElementById('t-left');
   if (t) t.textContent = clock(left);
   const arc = document.getElementById('arc');
@@ -515,16 +795,17 @@ function tick() {
   if (p) p.textContent = run.pausedAt ? 'متوقفة مؤقتاً' : '';
 }
 setInterval(tick, 500);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); else if (run && run.player && run.state === 'running') ytSavePos(true); });
 
 function startRun(sourceId, minutes) {
-  ui.endTicked = 0; ui.endLessonOff = false;
+  ui.endTicked = 0; ui.endLessonOff = false; ui.ytPrep = null; ui.ytErr = '';
   run = { id: uid(), sourceId, planned: Math.round(minutes * 60), startedAt: Date.now(), pausedAt: null, pausedMs: 0, state: 'running' };
   saveRun();
   go('session');
 }
 function finishRun(reason) {
   if (!run) return;
+  if (run.player) { ytSavePos(true); run.timeUp = false; }
   const now = Date.now();
   if (run.pausedAt) { run.pausedMs += now - run.pausedAt; run.pausedAt = null; }
   run.endedAt = now; run.state = 'ended'; run.reason = reason;
@@ -550,7 +831,7 @@ function viewEnd() {
   const L = lessonsOf(src);
   const nx = nextLesson(src);
   const askDone = src.id && src.kind !== 'video' && src.status === 'active' && (L ? !nx : p.total && p.done >= p.total);
-  const askLesson = L && nx && !ui.endLessonOff ? `<section class="card done-card lesson-ask" style="align-self:stretch;text-align:right">
+  const askLesson = L && nx && !ui.endLessonOff && !run.player ? `<section class="card done-card lesson-ask" style="align-self:stretch;text-align:right">
       <span style="font-size:13px;color:var(--muted)">${ui.endTicked ? 'أحسنتِ. والدرس الذي بعده؟' : 'هل أنهيتِ هذا الدرس؟'}</span>
       <b style="font-size:17px;line-height:1.5">${ar(nx.i + 1)}. ${esc(lessonName(nx.l, nx.i))}<span class="tclk">${lessonClock(nx.l.s)}</span></b>
       <div class="row"><button class="btn soft grow" data-act="end-lesson-no">${ui.endTicked ? 'لا، توقفتُ هنا' : 'ليس بعد'}</button><button class="btn purple grow" data-act="end-lesson" style="height:44px;font-size:14px">${ic('check', 18, 2.6)} نعم، أنهيتُه</button></div>
@@ -1296,7 +1577,7 @@ async function readYoutube(ref) {
       : 'تعذّرت قراءة يوتيوب الآن. حاولي بعد قليل.';
     throw { msg, paste: ref.kind === 'playlist' };
   }
-  const lessons = j.items.slice(0, 600).map((x, i) => ({ t: String(x.t || '').replace(/\s+/g, ' ').trim().slice(0, 140) || 'فيديو ' + (i + 1), s: Math.max(1, Math.round(+x.s || 0)), d: false }));
+  const lessons = j.items.slice(0, 600).map((x, i) => { const l = { t: String(x.t || '').replace(/\s+/g, ' ').trim().slice(0, 140) || 'فيديو ' + (i + 1), s: Math.max(1, Math.round(+x.s || 0)), d: false }; if (/^[\w-]{6,20}$/.test(x.v || '')) l.v = x.v; return l; });
   return { lessons, total: sumLessons(lessons), pageCount: lessons.length, countOk: true, totalOk: false, title: tidyTitle(j.title || ''), unit: 'video', skipped: +j.skipped || 0, yt: ref.kind };
 }
 
@@ -1437,11 +1718,12 @@ function doPaste(scope) {
 }
 // يحافظ على علامات ✓ عند تحديث قائمة الدروس
 function mergeDone(oldL, newL) {
-  if (!oldL) return newL.map((l) => ({ t: l.t, s: l.s, d: false }));
+  const withV = (o, l) => (l.v ? { ...o, v: l.v } : o);
+  if (!oldL) return newL.map((l) => withV({ t: l.t, s: l.s, d: false }, l));
   const key = (l) => String(l.t || '').trim() + '|' + Math.round(l.s || 0);
   const doneKeys = new Set(oldL.filter((l) => l.d).map(key));
   const same = oldL.length === newL.length;
-  return newL.map((l, i) => ({ t: l.t, s: l.s, d: doneKeys.has(key(l)) || (same && !!oldL[i].d) }));
+  return newL.map((l, i) => withV({ t: l.t, s: l.s, d: doneKeys.has(key(l)) || (same && !!oldL[i].d) }, l));
 }
 function updateLessons(id, fn) {
   const s = S.sources[id];
@@ -1576,6 +1858,7 @@ function render() {
   if (ui.view === 'end' && (!run || run.state !== 'ended')) ui.view = 'today';
   if (ui.pendingGrab && !ui.sheet && ui.view !== 'session' && ui.view !== 'end') { ui.sheet = { type: 'grab', ...ui.pendingGrab }; ui.pendingGrab = null; }
   document.body.dataset.view = ui.view;
+  if (ytPatchRender()) return;
   const oldSheet = document.querySelector('.sheet');
   const same = !!(oldSheet && ui.sheet && sheetKey(ui.sheet) === lastSheetKey);
   const keepScroll = same ? oldSheet.scrollTop : 0;
@@ -1586,6 +1869,7 @@ function render() {
   const views = { today: viewToday, sources: viewSources, studio: viewStudio, progress: viewProgress, settings: viewSettings, login: viewLogin, session: viewSession, end: viewEnd, done: viewDone };
   let html = (views[ui.view] || viewToday)();
   if (ui.sheet) html += viewSheet();
+  if (yt) ytSavePos(false);
   $app.innerHTML = html;
   lastSheetKey = sheetKey(ui.sheet);
   if (keepScroll) { const sh = document.querySelector('.sheet'); if (sh) sh.scrollTop = keepScroll; }
@@ -1603,6 +1887,7 @@ function render() {
     if (ask && ask.offsetTop + ask.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = ask.offsetTop + ask.offsetHeight - box.clientHeight + 8;
   }
   if (ui.view === 'session') tick();
+  ytAfterRender();
   hydrateImages();
 }
 function safeRender() {
@@ -1640,11 +1925,16 @@ const actions = {
     const now = Date.now();
     if (run.pausedAt) { run.pausedMs += now - run.pausedAt; run.pausedAt = null; } else run.pausedAt = now;
     saveRun();
+    ytFollowPause();
     const b = document.getElementById('pause-btn');
     if (b) { b.innerHTML = ic(run.pausedAt ? 'play' : 'pause', 22); b.setAttribute('aria-label', run.pausedAt ? 'استئناف' : 'إيقاف مؤقت'); }
     tick();
   },
   'end-early': () => finishRun('early'),
+  'yt-done': () => ytMarkDone(),
+  'yt-next': () => ytSkip(),
+  'yt-extend': () => ytExtend(),
+  'yt-finish': () => { if (run) { run.timeUp = false; finishRun('time'); } },
   extend: () => {
     if (!run) return;
     const now = Date.now();
