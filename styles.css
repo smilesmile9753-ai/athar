@@ -613,3 +613,7 @@ button.tile { border: none; font: inherit; color: inherit; text-align: right; cu
   .yt-row .btn, .ses-end { height: 58px; font-size: 16px; }
   .ses-end { max-width: 420px; }
 }
+
+/* 2.4.0: الجلسة الجانبية */
+.side-tag { align-self: center; background: #FAC775; color: #633806; border-radius: 999px; padding: 6px 16px; font-size: 13px; font-weight: 800; }
+.side-note { font-size: 12px; color: #EADCF3; text-align: center; line-height: 1.6; margin-top: -4px; }

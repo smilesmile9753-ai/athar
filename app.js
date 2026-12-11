@@ -1,7 +1,7 @@
 // «أثر» — الإصدار 2.2.0
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1', pushedImg: 'athar.pushedimg.v1' };
 const DAY = 86400000;
@@ -517,7 +517,8 @@ function sesTop(s) {
   let chip = '';
   if (L && y && y.i >= 0 && L[y.i]) chip = `<div class="lesson-chip"><span>الدرس ${ar(y.i + 1)}</span><b>${esc(lessonName(L[y.i], y.i))}</b><span>${lessonClock(L[y.i].s)}</span></div>`;
   else if (L && y && y.all) chip = `<div class="lesson-chip"><b>أنهيتِ كل دروس هذا الكورس</b></div>`;
-  return `<div class="col center" style="gap:6px"><div class="focus">${ic('moon', 18)}فعّلي وضع التركيز ليُسكت هاتفك</div></div>
+  const head = run.side ? '<span class="side-tag">جلسة جانبية</span>' : `<div class="col center" style="gap:6px"><div class="focus">${ic('moon', 18)}فعّلي وضع التركيز ليُسكت هاتفك</div></div>`;
+  return `${head}
     <h1>${esc(s.name)}</h1>${msg}${chip}`;
 }
 function ytOverlay(s, plan) {
@@ -541,9 +542,7 @@ function sesBottom(s, plan) {
   const y = run.yt;
   const lessonBtns = plan.mode === 'lessons' && y && y.i >= 0
     ? `<div class="yt-row"><button class="btn pink" data-act="yt-done">${ic('check', 18, 2.6)} أنهيت الدرس</button><button class="btn glass" data-act="yt-next">التالي</button></div>` : '';
-  return `<div class="tbar"><span class="tl"><b id="t-left" aria-live="off">--:--</b><span>متبقية</span><span class="paused-tag" id="t-paused"></span></span>
-      <button class="round-btn" id="pause-btn" data-act="pause" aria-label="${run.pausedAt ? 'استئناف' : 'إيقاف مؤقت'}">${ic(run.pausedAt ? 'play' : 'pause', 20)}</button></div>
-    ${lessonBtns}
+  return `${lessonBtns}
     <button class="btn glass ses-end" data-act="end-early">إنهاء الجلسة</button>`;
 }
 
@@ -633,6 +632,28 @@ function ytSavePos(toSource) {
   const pos = { v: run.yt.v || '', at: run.yt.at || 0 };
   if (!s.pos || s.pos.v !== pos.v || Math.abs((s.pos.at || 0) - pos.at) >= 3) put('sources', { ...s, pos });
 }
+// الجلسة الجانبية: الوقت يعدّ صعوداً، ويتوقف وحده إذا لم يعمل الفيديو 15 دقيقة
+const IDLE_MS = 15 * 60 * 1000;
+function openTick() {
+  const now = Date.now();
+  const playing = !!(yt && yt.state === 1);
+  if (playing && !run.pausedAt) {
+    if (!run.lastActive || now - run.lastActive > 5000) { run.lastActive = now; saveRun(); }
+  } else if (!run.pausedAt && run.lastActive && now - run.lastActive > IDLE_MS) {
+    run.pausedAt = run.lastActive; run.autoPaused = true;
+    try { if (yt && yt.player && yt.ready && yt.state === 1) yt.player.pauseVideo(); } catch (e) { /* */ }
+    saveRun();
+    ytRedraw();
+    return;
+  }
+  ytTick();
+  const t = document.getElementById('t-left');
+  if (t) t.textContent = clock(elapsed(run));
+  const p = document.getElementById('t-paused');
+  if (p) p.textContent = run.pausedAt ? (run.autoPaused ? 'الوقت متوقف · اضغطي ▶ للمتابعة' : 'متوقفة مؤقتاً') : '';
+  const b = document.getElementById('pause-btn');
+  if (b && b.dataset.p !== String(!!run.pausedAt)) { b.dataset.p = String(!!run.pausedAt); b.innerHTML = ic(run.pausedAt ? 'play' : 'pause', 20); b.setAttribute('aria-label', run.pausedAt ? 'استئناف' : 'إيقاف مؤقت'); }
+}
 function ytTick() {
   if (!run || !run.player || !yt || yt.state !== 1) return;
   const now = Date.now();
@@ -645,7 +666,7 @@ function ytState(me, st) {
   if (st === 1) {
     me.resume = false;
     // تشغيل الفيديو يُكمل الوقت إن كان متوقفاً
-    if (run && run.pausedAt && !run.timeUp) { run.pausedMs += Date.now() - run.pausedAt; run.pausedAt = null; saveRun(); ytRedraw(); }
+    if (run && run.pausedAt && !run.timeUp) { run.pausedMs += Date.now() - run.pausedAt; run.pausedAt = null; run.autoPaused = false; run.lastActive = Date.now(); saveRun(); ytRedraw(); }
   } else if (st === 2) ytSavePos(true);
   else if (st === 0) ytEnded();
 }
@@ -770,7 +791,7 @@ function viewSession() {
       <svg class="ring" viewBox="0 0 260 260" width="100%" height="100%" aria-hidden="true"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FCC0D4"/><stop offset="1" stop-color="#E2598B"/></linearGradient></defs>
         <circle cx="130" cy="130" r="110" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.16)" stroke-width="14"/>
         <circle id="arc" cx="130" cy="130" r="110" fill="none" stroke="url(#rg)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${RING_C.toFixed(1)}" stroke-dashoffset="0" transform="rotate(-90 130 130)"/></svg>
-      <div class="col center" style="gap:4px"><span class="time" id="t-left" aria-live="off">--:--</span><span class="of">متبقية من ${plural(Math.round(run.planned / 60), W_M)}</span><span class="paused-tag" id="t-paused"></span></div>
+      <div class="col center" style="gap:4px"><span class="time" id="t-left" aria-live="off">--:--</span><span class="of">${run.open ? 'مضى من الجلسة الجانبية' : 'متبقية من ' + plural(Math.round(run.planned / 60), W_M)}</span><span class="paused-tag" id="t-paused"></span></div>
       ${obj('pink', 'hourglass', 60, 'top:0;left:-4px')}
     </div>
     ${url ? `<a class="btn white" href="${esc(url)}" target="_blank" rel="noopener" style="padding:0 22px;font-size:15px">افتحي ${s.kind === 'video' ? 'الفيديو' : 'الكورس'}${esc(where)} ${ic('ext', 18)}</a>` : ''}
@@ -783,6 +804,7 @@ function viewSession() {
 }
 function tick() {
   if (ui.view !== 'session' || !run || run.state !== 'running') return;
+  if (run.open) { openTick(); return; }
   const el = elapsed(run);
   const left = run.planned - el;
   if (left <= 0) { if (run.player && document.querySelector('.session.has-player')) ytTimeUp(); else finishRun('time'); return; }
@@ -797,9 +819,11 @@ function tick() {
 setInterval(tick, 500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); else if (run && run.player && run.state === 'running') ytSavePos(true); });
 
-function startRun(sourceId, minutes) {
+function startRun(sourceId, minutes, side) {
   ui.endTicked = 0; ui.endLessonOff = false; ui.ytPrep = null; ui.ytErr = '';
-  run = { id: uid(), sourceId, planned: Math.round(minutes * 60), startedAt: Date.now(), pausedAt: null, pausedMs: 0, state: 'running' };
+  const now = Date.now();
+  run = { id: uid(), sourceId, planned: side ? 0 : Math.round(minutes * 60), startedAt: now, pausedAt: null, pausedMs: 0, state: 'running' };
+  if (side) { run.side = true; run.open = true; run.lastActive = now; }
   saveRun();
   go('session');
 }
@@ -819,7 +843,7 @@ function finishRun(reason) {
     go('today');
     return;
   }
-  put('sessions', { id: run.id, sourceId: run.sourceId, kind: src ? src.kind : 'course', seconds: sec, start: run.startedAt, day: dateKey(run.startedAt) });
+  put('sessions', { id: run.id, sourceId: run.sourceId, kind: src ? src.kind : 'course', seconds: sec, start: run.startedAt, day: dateKey(run.startedAt), ...(run.side ? { side: true } : {}) });
   saveRun();
   go('end');
 }
@@ -844,7 +868,7 @@ function viewEnd() {
     ${askLesson}
     ${askDone ? `<section class="card done-card" style="align-self:stretch;text-align:right"><b style="font-size:16px">${L ? 'أنهيتِ كل الدروس. هل أنهيتِ الكورس؟' : 'وصلتِ إلى نهاية مدة الكورس. هل أنهيتِه؟'}</b><div class="row"><button class="btn soft grow" data-act="not-done">ما زال فيه المزيد</button><button class="btn pink grow" data-act="mark-done" style="height:44px;font-size:14px">نعم، أنهيتُه</button></div></section>` : ''}
     <div class="col" style="align-self:stretch;margin-top:4px">
-      <button class="btn outline" data-act="extend">أكملي 10 دقائق أخرى</button>
+      <button class="btn outline" data-act="extend">${run.open ? 'أكملي المشاهدة' : 'أكملي 10 دقائق أخرى'}</button>
       <button class="btn purple" data-act="close-run">أنهي الجلسة</button>
     </div>
     <span style="font-size:12px;color:var(--muted)">الوقت الإضافي يُحسب في تقدّمك.</span>
@@ -984,8 +1008,9 @@ function detailsSheet(s) {
     actions = `<button class="btn pink" data-act="go" data-view="today">ابدئي جلسة من صفحة اليوم</button>
       <div class="row"><button class="btn glass grow" data-act="complete" data-id="${esc(s.id)}">أنهيتُ هذا الكورس</button><button class="btn glass grow" data-act="archive" data-id="${esc(s.id)}">تركته بوعي</button></div>`;
   } else if (s.status === 'waiting') {
-    actions = a ? `<p class="warn">${ic('lock', 16)} يُفعَّل عند إنهاء «${esc(a.name)}» أو تركه بوعي.</p>`
-      : `<button class="btn pink" data-act="activate" data-id="${esc(s.id)}">${s.kind === 'course' && s.bought === false ? 'اشتريته، اجعليه النشط' : 'اجعليه الكورس النشط'}</button>`;
+    const side = ytPlan(s) ? `<button class="btn pink" data-act="side-start" data-id="${esc(s.id)}">${ic('play', 20)} جلسة جانبية</button><p class="side-note">لا تغيّر الكورس النشط. الفيديو يعمل داخل «أثر».</p>` : '';
+    actions = side + (a ? `<p class="warn">${ic('lock', 16)} ${side ? 'يصبح الكورس النشط' : 'يُفعَّل'} عند إنهاء «${esc(a.name)}» أو تركه بوعي.</p>`
+      : `<button class="btn pink" data-act="activate" data-id="${esc(s.id)}">${s.kind === 'course' && s.bought === false ? 'اشتريته، اجعليه النشط' : 'اجعليه الكورس النشط'}</button>`);
     actions += `<button class="btn glass" data-act="archive" data-id="${esc(s.id)}">تركته بوعي</button>`;
   } else if (s.status === 'library') {
     actions = `<button class="btn pink" data-act="video-start" data-id="${esc(s.id)}">ابدئي جلسة بهذا الفيديو</button>`;
@@ -1919,11 +1944,12 @@ const actions = {
     if (ui.view === 'today' && !document.querySelector('.panel')) { prefs.mins = m; savePrefs(); }
     startRun(a.id, m);
   },
+  'side-start': (el) => { const v = S.sources[el.dataset.id]; if (!v || !ytPlan(v)) return; ui.sheet = null; startRun(v.id, 0, true); },
   'video-start': (el) => { const v = S.sources[el.dataset.id]; if (!v) return; ui.sheet = null; startRun(v.id, Math.max(1, v.totalMin || 10)); },
   pause: () => {
     if (!run) return;
     const now = Date.now();
-    if (run.pausedAt) { run.pausedMs += now - run.pausedAt; run.pausedAt = null; } else run.pausedAt = now;
+    if (run.pausedAt) { run.pausedMs += now - run.pausedAt; run.pausedAt = null; run.lastActive = now; run.autoPaused = false; } else run.pausedAt = now;
     saveRun();
     ytFollowPause();
     const b = document.getElementById('pause-btn');
@@ -1940,7 +1966,7 @@ const actions = {
     const now = Date.now();
     const el = elapsed(run, run.endedAt);
     run.pausedMs += now - run.endedAt; run.endedAt = null; run.state = 'running';
-    run.planned = Math.ceil(el) + 600;
+    if (run.open) run.lastActive = now; else run.planned = Math.ceil(el) + 600;
     ui.endLessonOff = false;
     saveRun(); go('session');
   },

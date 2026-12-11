@@ -1,5 +1,5 @@
 // «أثر» — يحفظ ملفات التطبيق ليعمل دون إنترنت.
-const CACHE = 'athar-2.3.0';
+const CACHE = 'athar-2.4.0';
 const FILES = [
   './', './index.html', './styles.css', './app.js', './sync.js', './config.js',
   './fb-app.js', './fb-auth.js', './fb-firestore.js',
