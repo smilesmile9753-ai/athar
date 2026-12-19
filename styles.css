@@ -617,3 +617,8 @@ button.tile { border: none; font: inherit; color: inherit; text-align: right; cu
 /* 2.4.0: الجلسة الجانبية */
 .side-tag { align-self: center; background: #FAC775; color: #633806; border-radius: 999px; padding: 6px 16px; font-size: 13px; font-weight: 800; }
 .side-note { font-size: 12px; color: #EADCF3; text-align: center; line-height: 1.6; margin-top: -4px; }
+
+/* 2.5.0: تبديل الكورس النشط + نقل القائمة إلى المكتملة */
+.switch-btn { height: auto; min-height: 52px; padding: 10px 18px; line-height: 1.5; white-space: normal; }
+.sheet .confirm .sub { line-height: 1.8; }
+.done-ic { width: 64px; height: 64px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); display: flex; align-items: center; justify-content: center; }

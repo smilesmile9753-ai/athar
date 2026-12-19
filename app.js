@@ -1,7 +1,7 @@
 // «أثر» — الإصدار 2.2.0
 // خطوة واحدة واضحة كل يوم، بحجم وقتك.
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const READER = String(window.ATHAR_READER || '').trim().replace(/\/+$/, '');
 const K = { state: 'athar.state.v1', run: 'athar.run.v1', pushed: 'athar.pushed.v1', prefs: 'athar.prefs.v1', pushedImg: 'athar.pushedimg.v1' };
 const DAY = 86400000;
@@ -500,6 +500,7 @@ function ytPick(s, plan) {
   const nx = nextLesson(s);
   return nx ? { i: nx.i, v: nx.l.v || '', at: 0 } : { i: -1, v: '', at: 0, all: true };
 }
+function ytAskComplete(s) { return !!(s && s.kind === 'playlist' && ['waiting', 'active'].includes(s.status) && !run.keepWaiting && allDone(s)); }
 function ytWatchUrl(v, list) { return 'https://www.youtube.com/watch?v=' + encodeURIComponent(v) + (list ? '&list=' + encodeURIComponent(list) : ''); }
 
 function viewPlayerSession(s, plan, prep) {
@@ -525,7 +526,7 @@ function ytOverlay(s, plan) {
   const y = run.yt;
   if (plan.mode === 'needIds' || !y) return `<span class="spin" aria-hidden="true"></span><span>أجهّز الفيديو…</span>`;
   if (run.timeUp) return `<b>انتهى وقتك</b><span>${y.v ? 'الفيديو متوقف عند ' + lessonClock(y.at) : 'أكملي أو أنهي الجلسة'}</span>`;
-  if (y.all) return `${ic('check', 30, 2.6)}<b>أنهيتِ كل الدروس</b><span>أحسنتِ. يمكنك إنهاء الجلسة.</span>`;
+  if (y.all) return ytAskComplete(s) ? `${ic('check', 30, 2.6)}<b>أنهيتِ كل الدروس</b><span>ننقلها إلى المكتملة؟</span>` : `${ic('check', 30, 2.6)}<b>أنهيتِ كل الدروس</b><span>أحسنتِ. يمكنك إنهاء الجلسة.</span>`;
   const url = safeUrl(s.url);
   if (!y.v) return `<b>هذا الدرس بلا فيديو هنا</b>${url ? `<a class="btn white" href="${esc(url)}" target="_blank" rel="noopener">افتحيه في يوتيوب ${ic('ext', 16)}</a>` : ''}`;
   if (ui.ytErr) {
@@ -540,6 +541,8 @@ function ytOverlay(s, plan) {
 function sesBottom(s, plan) {
   if (run.timeUp) return `<div class="yt-row"><button class="btn white" data-act="yt-extend"><span dir="ltr">+10</span> دقائق</button><button class="btn pink" data-act="yt-finish">أنهي الجلسة</button></div>`;
   const y = run.yt;
+  if (y && y.all && ytAskComplete(s)) return `<div class="yt-row"><button class="btn glass" data-act="yt-keep">ليس الآن</button><button class="btn pink" data-act="yt-complete">نعم، إلى المكتملة</button></div>
+    <button class="btn glass ses-end" data-act="end-early">إنهاء الجلسة</button>`;
   const lessonBtns = plan.mode === 'lessons' && y && y.i >= 0
     ? `<div class="yt-row"><button class="btn pink" data-act="yt-done">${ic('check', 18, 2.6)} أنهيت الدرس</button><button class="btn glass" data-act="yt-next">التالي</button></div>` : '';
   return `${lessonBtns}
@@ -925,7 +928,7 @@ function viewSources() {
   let body = '';
   if (ui.tab === 'waiting') {
     const list = sources().filter((s) => s.status === 'waiting').sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
-    body = `<div class="note">${ic('lock', 16)}<span>${a ? 'الكورس التالي يُفعَّل عند إنهاء الكورس النشط أو تركه بوعي.' : 'لا يوجد كورس نشط الآن. اختاري واحداً من القائمة.'}</span></div>`
+    body = `<div class="note">${ic('lock', 16)}<span>${a ? 'لتبديل الكورس النشط، افتحي أي كورس هنا واضغطي «اجعليه النشط بدلاً من…».' : 'لا يوجد كورس نشط الآن. اختاري واحداً من القائمة.'}</span></div>`
       + (list.length ? list.map((s) => srcRow(s)).join('') : `<div class="card empty"><p>قائمة الانتظار فارغة. أضيفي كورساً أو قائمة تشغيل لتنتظر دورها.</p><button class="btn soft" data-act="add">أضيفي مصدراً</button></div>`);
   } else if (ui.tab === 'tracks') {
     const ts = tracks();
@@ -970,11 +973,45 @@ function viewSheet() {
   else if (sh.type === 'work') inner = workSheet(sh);
   else if (sh.type === 'workview') inner = workViewSheet(S.works[sh.id]);
   else if (sh.type === 'idea') inner = ideaSheet(sh);
-  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس', grab: 'دروس من صفحة الكورس', work: 'إضافة عمل', workview: 'عمل في الاستوديو', idea: 'فكرة مع أثر' }[sh.type] || 'نافذة';
+  else if (sh.type === 'switch') inner = switchSheet(S.sources[sh.id]);
+  else if (sh.type === 'doneask') inner = doneAskSheet(S.sources[sh.id], sh.auto);
+  const label = { form: 'مصدر', details: 'تفاصيل', lessons: 'دروس الكورس', grab: 'دروس من صفحة الكورس', work: 'إضافة عمل', workview: 'عمل في الاستوديو', idea: 'فكرة مع أثر', switch: 'تبديل الكورس النشط', doneask: 'نقل إلى المكتملة' }[sh.type] || 'نافذة';
   return `<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="${label}">
     <button class="close" data-act="close-sheet" aria-label="إغلاق">${ic('x', 18, 2.4)}</button>${inner}</div></div>`;
 }
 const seg = (name, opts, val) => `<div class="seg" role="radiogroup">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}"${v === val ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+const shortName = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).trim() + '…' : t; };
+function progLine(x) {
+  const p = progressOf(x);
+  return p.lessons ? lessonsCount(p.doneCount, p.lessons) : (p.done ? dur(p.done) : '');
+}
+function switchSheet(s) {
+  const a = active();
+  if (!s || !a) return '<p class="sub">لا يمكن التبديل الآن.</p>';
+  const pl = progLine(a);
+  return `<div class="col center confirm" style="gap:10px;padding:0 24px">
+    <h2>تبدّلين الكورس النشط؟</h2>
+    <p class="sub">«${esc(a.name)}» ترجع إلى الانتظار، وتقدّمها محفوظ${pl ? ': ' + esc(pl) : ''}.</p>
+    <p class="sub">«${esc(s.name)}» يصبح كورسك النشط.</p></div>
+    <div class="row"><button class="btn glass grow" data-act="details" data-id="${esc(s.id)}">إلغاء</button><button class="btn pink grow" data-act="switch-do" data-id="${esc(s.id)}">نعم، بدّليه</button></div>`;
+}
+function doneAskSheet(s, auto) {
+  if (!s) return '<p class="sub">لم يعد هذا المصدر موجوداً.</p>';
+  const pl = progLine(s);
+  return `<div class="col center confirm" style="gap:10px;padding:0 24px">
+    ${auto ? `<span class="done-ic">${ic('check', 30, 2.6)}</span><h2>أنهيتِ كل الدروس</h2><p class="sub">ننقل «${esc(s.name)}» إلى المكتملة؟</p>`
+      : `<h2>تنقلينها إلى المكتملة؟</h2><p class="sub">«${esc(s.name)}»${pl ? ' · ' + esc(pl) : ''}</p>`}</div>
+    <div class="row"><button class="btn glass grow" data-act="details" data-id="${esc(s.id)}">${auto ? 'ليس الآن' : 'إلغاء'}</button><button class="btn pink grow" data-act="done-do" data-id="${esc(s.id)}">نعم، إلى المكتملة</button></div>`;
+}
+// بعد ✓: إن اكتملت دروس قائمة تشغيل، نسأل عن نقلها إلى المكتملة
+function askIfAllDone(s, wasAll) {
+  if (!s || wasAll || s.kind !== 'playlist' || !['waiting', 'active'].includes(s.status)) return false;
+  const L = lessonsOf(s);
+  if (!L || !L.length || L.some((l) => !l.d)) return false;
+  ui.sheet = { type: 'doneask', id: s.id, auto: true };
+  return true;
+}
+const allDone = (x) => { const L = lessonsOf(x); return !!(L && L.length && L.every((l) => l.d)); };
 function formSheet(sh) {
   const s = sh.id ? S.sources[sh.id] : null;
   const kind = s ? s.kind : (sh.kind || 'course');
@@ -1009,9 +1046,13 @@ function detailsSheet(s) {
       <div class="row"><button class="btn glass grow" data-act="complete" data-id="${esc(s.id)}">أنهيتُ هذا الكورس</button><button class="btn glass grow" data-act="archive" data-id="${esc(s.id)}">تركته بوعي</button></div>`;
   } else if (s.status === 'waiting') {
     const side = ytPlan(s) ? `<button class="btn pink" data-act="side-start" data-id="${esc(s.id)}">${ic('play', 20)} جلسة جانبية</button><p class="side-note">لا تغيّر الكورس النشط. الفيديو يعمل داخل «أثر».</p>` : '';
-    actions = side + (a ? `<p class="warn">${ic('lock', 16)} ${side ? 'يصبح الكورس النشط' : 'يُفعَّل'} عند إنهاء «${esc(a.name)}» أو تركه بوعي.</p>`
-      : `<button class="btn pink" data-act="activate" data-id="${esc(s.id)}">${s.kind === 'course' && s.bought === false ? 'اشتريته، اجعليه النشط' : 'اجعليه الكورس النشط'}</button>`);
-    actions += `<button class="btn glass" data-act="archive" data-id="${esc(s.id)}">تركته بوعي</button>`;
+    const sw = a
+      ? `<button class="btn white switch-btn" data-act="switch-ask" data-id="${esc(s.id)}">اجعليه النشط بدلاً من «${esc(shortName(a.name, 30))}»</button>`
+      : `<button class="btn pink" data-act="activate" data-id="${esc(s.id)}">${s.kind === 'course' && s.bought === false ? 'اشتريته، اجعليه النشط' : 'اجعليه الكورس النشط'}</button>`;
+    const leave = `<button class="btn glass${s.kind === 'playlist' ? ' grow' : ''}" data-act="archive" data-id="${esc(s.id)}">تركته بوعي</button>`;
+    actions = side + sw + (s.kind === 'playlist'
+      ? `<div class="row"><button class="btn glass grow" data-act="done-ask" data-id="${esc(s.id)}">أنهيتُها ${ic('check', 18, 2.6)}</button>${leave}</div>`
+      : leave);
   } else if (s.status === 'library') {
     actions = `<button class="btn pink" data-act="video-start" data-id="${esc(s.id)}">ابدئي جلسة بهذا الفيديو</button>`;
   } else if (s.status === 'archived') {
@@ -1944,6 +1985,19 @@ const actions = {
     if (ui.view === 'today' && !document.querySelector('.panel')) { prefs.mins = m; savePrefs(); }
     startRun(a.id, m);
   },
+  'switch-ask': (el) => { if (S.sources[el.dataset.id]) { ui.sheet = { type: 'switch', id: el.dataset.id }; render(); } },
+  'switch-do': (el) => {
+    const s = S.sources[el.dataset.id]; const a = active();
+    if (!s || s.status !== 'waiting') return;
+    if (a && a.id !== s.id) { a.status = 'waiting'; put('sources', a); }
+    if (s.kind === 'course' && s.bought === false) s.bought = true;
+    s.status = 'active'; s.activatedAt = Date.now(); put('sources', s);
+    ui.sheet = null; toast('صار «' + s.name + '» كورسك النشط'); go('today');
+  },
+  'done-ask': (el) => { if (S.sources[el.dataset.id]) { ui.sheet = { type: 'doneask', id: el.dataset.id, auto: false }; render(); } },
+  'done-do': (el) => { const id = el.dataset.id; if (!S.sources[id]) return; ui.sheet = null; markDone(id); },
+  'yt-complete': () => { if (!run) return; const id = run.sourceId; finishRun('early'); run = null; saveRun(); markDone(id); },
+  'yt-keep': () => { if (run) { run.keepWaiting = true; saveRun(); ytRedraw(); } },
   'side-start': (el) => { const v = S.sources[el.dataset.id]; if (!v || !ytPlan(v)) return; ui.sheet = null; startRun(v.id, 0, true); },
   'video-start': (el) => { const v = S.sources[el.dataset.id]; if (!v) return; ui.sheet = null; startRun(v.id, Math.max(1, v.totalMin || 10)); },
   pause: () => {
@@ -2000,16 +2054,20 @@ const actions = {
   'lessons-sheet': (el) => { ui.sheet = { type: 'lessons', id: el.dataset.id }; render(); const u = document.getElementById('ls-url'); if (u && !u.value) u.focus(); },
   lesson: (el) => {
     const i = Number(el.dataset.i);
+    const was = allDone(S.sources[el.dataset.id]);
     const s = updateLessons(el.dataset.id, (L) => { if (L[i]) L[i].d = !L[i].d; });
     if (!s) return;
     if (ui.sheet) ui.sheet.askUpTo = s.lessons[i].d && s.lessons.slice(0, i).some((l) => !l.d) ? i : null;
+    askIfAllDone(s, was);
     render();
   },
   'lessons-upto': (el) => {
     const i = Number(el.dataset.i);
     let n = 0;
-    updateLessons(el.dataset.id, (L) => { for (let j = 0; j <= i && j < L.length; j++) if (!L[j].d) { L[j].d = true; n++; } });
+    const was = allDone(S.sources[el.dataset.id]);
+    const s2 = updateLessons(el.dataset.id, (L) => { for (let j = 0; j <= i && j < L.length; j++) if (!L[j].d) { L[j].d = true; n++; } });
     if (ui.sheet) ui.sheet.askUpTo = null;
+    askIfAllDone(s2, was);
     render();
     if (n) toast('وُضعت ✓ على ' + plural(n, W_L));
   },
